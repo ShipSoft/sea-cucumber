@@ -60,3 +60,10 @@ add_test(
         ${make_web_data_cli} "-DARGS=--events 3x"
         "-DEXPECT_STDERR=--events expects .*'3x'" -P ${expect_cli}
 )
+add_executable(test_name_pattern test_name_pattern.cpp)
+target_link_libraries(test_name_pattern PRIVATE sea_cucumber_core)
+add_test(NAME name_pattern COMMAND test_name_pattern)
+
+add_executable(test_view_config test_view_config.cpp)
+target_link_libraries(test_view_config PRIVATE sea_cucumber_core)
+add_test(NAME view_config COMMAND test_view_config)
