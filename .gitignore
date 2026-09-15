@@ -5,7 +5,6 @@ build/
 # --- generated web assets (produced by: pixi run web-data) -------------------
 web/data/
 web/VERSION
-web/logo/
 web/configs/
 web/fonts/*.woff2
 
