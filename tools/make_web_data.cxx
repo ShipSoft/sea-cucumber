@@ -202,9 +202,15 @@ int main(int argc, char* argv[]) {
             dataFile = nxt();
         else if (a == "--view")
             viewFile = nxt();
-        else if (a == "--config")
+        else if (a == "--config") {
             configFile = nxt();
-        else if (a == "--no-config")
+            // An explicit `--config ""` would otherwise read as "unset" and fall
+            // back to the config search; only the flag can tell the two apart.
+            if (configFile.empty()) {
+                std::cerr << "empty value for --config\n";
+                return 2;
+            }
+        } else if (a == "--no-config")
             noConfig = true;
         else if (a == "--out")
             outDir = nxt();
