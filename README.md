@@ -81,6 +81,37 @@ walked with the same include/exclude/depth/z-window rules as a `.db`. GDML volum
 names usually differ from the GeoModel ones, so use `--inspect` to adapt the
 view config's patterns. See the [manual](docs/manual.md#6-gdml-geometry).
 
+## Configure
+
+The view config says what to draw and is meant to be shared. How the display
+*looks* to you — colour scheme, text sizes, menu width — belongs in your own
+config, which both tools find without being told, highest precedence first:
+
+```
+--config <path>                              # explicit; must exist
+$SEA_CUCUMBER_CONFIG                         # explicit; warns if it is gone
+./sea_cucumber.toml                          # project-local
+$XDG_CONFIG_HOME/sea_cucumber/config.toml    # default ~/.config/...
+$XDG_CONFIG_DIRS entries, then $CONDA_PREFIX/share/sea_cucumber/config.toml
+```
+
+Each file that exists is applied in turn, overriding only the keys it sets, on
+top of the view config's `[ui]` block. `--no-config` skips the search.
+
+```toml
+[ui]
+color_scheme = "ship_night"   # any key of SCHEMES in web/js/schemes.js
+font_scale = 1.1
+[ui.fonts]
+menu = 14
+```
+
+Copy `configs/sea_cucumber.example.toml` to get started. In the browser you can
+override all of it again per browser: under **Colour scheme**, "Set as default"
+remembers the scheme and text sizes locally, "Revert" drops them. That layer is
+browser-side on purpose — whoever runs `make_web_data` and whoever is looking at
+the page need not be on the same machine.
+
 ## Inspect the geometry
 
 To find where subsystems sit in z (no data file needed):
