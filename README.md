@@ -21,9 +21,9 @@ interface you run in the browser. (The earlier ROOT REve display has been
 removed.)
 
 Following the ALICE O2 event-display design ([arXiv:2503.00088](https://arxiv.org/abs/2503.00088)),
-the C++ side is a *producer*: it loads the geometry, reads the data model, resolves
+the C++ side is a _producer_: it loads the geometry, reads the data model, resolves
 colours, and tessellates geometry into display files; the web frontend then just
-*renders* them. Nothing about the physics or geometry is
+_renders_ them. Nothing about the physics or geometry is
 re-interpreted at view time.
 
 It consumes geometry and data the same way [aegir](https://github.com/ShipSoft/aegir)
