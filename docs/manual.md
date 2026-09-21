@@ -58,7 +58,7 @@ sea_cucumber is a pixi workspace. All workflows go through pixi tasks:
 |------|--------------|
 | `pixi run build` | Configure + compile (CMake + Ninja). |
 | `pixi run test` | Build, then run the CTest suite. |
-| `pixi run lint` | Run the pre-commit hooks (formatting, cpplint, REUSE…). |
+| `pixi run lint` | Run the pre-commit hooks (C++, CMake, web frontend, Python, REUSE…). |
 | `pixi run web-data …` | Produce the web display files into `web/data` (or `--inspect` a geometry). |
 | `pixi run web` | Serve `web/` at http://localhost:8080. |
 | `pixi run demo --geometry <file>` | Write a synthetic event and produce its web data. |
