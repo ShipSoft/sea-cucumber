@@ -61,7 +61,9 @@ struct ScratchDir {
     fs::path path;
     ScratchDir() {
         std::random_device rd;
-        const fs::path base = fs::temp_directory_path();
+        // Absolute because main() changes directory and UserConfigCandidates()
+        // ignores a relative XDG_CONFIG_HOME; a relative TMPDIR comes back as is.
+        const fs::path base = fs::absolute(fs::temp_directory_path());
         for (int attempt = 0; attempt < 100; ++attempt) {
             const fs::path candidate =
                 base / ("sc_user_config-" + std::to_string(getpid()) + "-" + std::to_string(rd()));
