@@ -4,14 +4,14 @@
 //  GeoModelLoader.cxx -- GeoModel .db -> TGeo bridge (see header).
 //
 //  Build dependency: GeoModelCore + GeoModelIO (GeoModel 6.22+), the same
-//  packages ShipSoft/Geometry links.  See the CMake snippet at the bottom of
+//  packages ShipSoft/Timber links.  See the CMake snippet at the bottom of
 //  this file's companion notes.
 //
 //  NOTE ON API DRIFT: GeoModel's public API is stable but not frozen across
 //  6.x point releases.  The calls used here (GMDBManager, ReadGeoModel::
 //  buildGeoModel, GeoVPhysVol::getNChildVols/getChildVol/getXToChildVol,
 //  and the GeoShape getters) have been stable for years, but if your local
-//  GeoModel is older/newer than what the Geometry repo pins, expect at most
+//  GeoModel is older/newer than what the Timber repo pins, expect at most
 //  a couple of signature nudges.  Every such spot is flagged with `API:`.
 // =============================================================================
 
