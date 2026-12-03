@@ -30,6 +30,12 @@
 //  envelope called "Spectrometer" (with stop_at_match, its first solid
 //  children are emitted as the envelopes).
 //
+//  Assemblies do not count as a level for max_depth or for the reported depth:
+//  an assembly's children sit at the assembly's own depth. An assembly only
+//  groups volumes, so counting it would make a subsystem at the depth limit
+//  vanish (the assembly is not drawn, and its children would be one level too
+//  deep to be drawn either).
+//
 //  The parsed geometry is cached per path for the process lifetime (like
 //  GetCachedGeoModelWorld): the display walks the same geometry several times
 //  (whole-detector pass, name scan, region pass) and must not re-parse.
@@ -38,7 +44,7 @@
 #include <cstddef>
 #include <string>
 
-#include "GeoModelLoader.h"  // GeoLoadOptions, GeoEmit, GeoScan
+#include "GeometryCommon.h"  // GeoLoadOptions, GeoEmit, GeoScan
 #include "IGeometrySource.h"
 
 class TGeoShape;
@@ -55,6 +61,8 @@ class GdmlGeometrySource : public IGeometrySource {
     GdmlGeometrySource(std::string gdmlFile, GeoLoadOptions opt);
 
     std::size_t provide(const GeoEmit& emit) override;
+    std::size_t scan(const GeoScan& scan) override;
+    std::string describe() const override;
 
     /// The path the constructor resolved @p gdmlFile to (for logging/errors).
     const std::string& resolvedPath() const { return resolved_; }

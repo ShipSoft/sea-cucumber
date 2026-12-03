@@ -194,11 +194,14 @@ int main() {
     writeFile(fakeDb, std::string("SQLite format 3\0junk", 20));
 
     // --- format detection -------------------------------------------------------
-    check(SHiP::display::DetectGeometryFormat("a/b/ship.gdml") == GeometryFormat::Gdml, "ext .gdml");
+    check(SHiP::display::DetectGeometryFormat("a/b/ship.gdml") == GeometryFormat::Gdml,
+          "ext .gdml");
     check(SHiP::display::DetectGeometryFormat("SHIP.GDML") == GeometryFormat::Gdml, "ext .GDML");
     check(SHiP::display::DetectGeometryFormat("ship.db") == GeometryFormat::GeoModelDb, "ext .db");
-    check(SHiP::display::DetectGeometryFormat(gdmlXml) == GeometryFormat::Gdml, "sniffed GDML (.xml)");
-    check(SHiP::display::DetectGeometryFormat(fakeDb) == GeometryFormat::GeoModelDb, "sniffed SQLite");
+    check(SHiP::display::DetectGeometryFormat(gdmlXml) == GeometryFormat::Gdml,
+          "sniffed GDML (.xml)");
+    check(SHiP::display::DetectGeometryFormat(fakeDb) == GeometryFormat::GeoModelDb,
+          "sniffed SQLite");
     check(SHiP::display::DetectGeometryFormat("missing.bin") == GeometryFormat::GeoModelDb,
           "unknown -> GeoModel default");
 
@@ -226,6 +229,7 @@ int main() {
         auto srcXml = SHiP::display::MakeGeometrySource(gdmlXml, quiet());
         check(dynamic_cast<SHiP::display::GdmlGeometrySource*>(srcXml.get()) != nullptr,
               "MakeGeometrySource(GDML content, .xml) -> GdmlGeometrySource");
+        check(src->describe() == "GDML '" + gdml + "'", "describe() names format and path");
     }
 
     // --- full walk: names, mm, depths, assembly transparency --------------------
@@ -243,8 +247,9 @@ int main() {
             "Magnet: cm/m units converted (z=3000, rmax=500, half-length 2000 mm)");
         const Rec* p0 = find(all, "Plane#0");
         const Rec* p1 = find(all, "Plane#1");
-        check(p0 && p1 && near(p0->z, 7500) && near(p1->z, 8500) && p0->depth == 1,
-              "Planes placed through the assembly at z=7500/8500 mm, depth 1");
+        check(p0 && p1 && near(p0->z, 7500) && near(p1->z, 8500) && p0->depth == 0,
+              "Planes placed through the assembly at z=7500/8500 mm, depth 0 (assembly "
+              "doesn't count as a level)");
         check(!find(all, "Spectrometer#2"), "assembly is not emitted as a shape");
         const Rec* j = find(all, "Joint#3");
         check(j && j->type == "TGeoCompositeShape" && near(j->x, 1000) && near(j->z, -1000) &&
@@ -303,7 +308,8 @@ int main() {
         auto o = quiet();
         o.max_depth = 0;
         const auto v = collect(gdml, o);
-        check(v.size() == 3 && !find(v, "Plane#0"), "max_depth 0 stops at the world's children");
+        check(v.size() == 5 && find(v, "Plane#0") && find(v, "Plane#1"),
+              "max_depth 0 still reaches through the assembly to its planes");
     }
 
     // --- z window with subtree pruning -------------------------------------------
@@ -323,15 +329,28 @@ int main() {
         o.include = {"Spectrometer"};
         o.stop_at_match = true;
         std::vector<Rec> hits;
+        auto src = SHiP::display::MakeGeometrySource(gdml, o);
         const std::size_t visited =
-            SHiP::display::ScanGeometry(SHiP::display::ResolveGeometryPath(gdml), o,
-                                   [&](const std::string& n, double z, double dz, int d) {
-                                       hits.push_back({n, 0, 0, z, 0, 0, dz, "", d});
-                                   });
+            src->scan([&](const std::string& n, double z, double dz, int d) {
+                hits.push_back({n, 0, 0, z, 0, 0, dz, "", d});
+            });
         check(visited >= 4, "scan visits the world's children");
         check(hits.size() == 1 && hits[0].name == "Spectrometer" && near(hits[0].z, 8000) &&
                   near(hits[0].dz, 505),
               "scan reports the assembly with its content's z span (8000 +/- 505 mm)");
+    }
+    {
+        // Through the assembly at the depth limit: the planes are still found.
+        auto o = quiet();
+        o.include = {"^Plane$"};
+        o.max_depth = 0;
+        std::vector<Rec> hits;
+        SHiP::display::MakeGeometrySource(gdml, o)->scan(
+            [&](const std::string& n, double z, double dz, int d) {
+                hits.push_back({n, 0, 0, z, 0, 0, dz, "", d});
+            });
+        check(hits.size() == 2 && hits[0].depth == 0 && near(hits[0].dz, 5),
+              "scan reaches assembly children at max_depth 0, reported at depth 0");
     }
 
     // --- round-trip through the display cache ------------------------------------
@@ -345,6 +364,28 @@ int main() {
         const Rec* t = find(back, "Target#0");
         check(back.size() == 5 && t && near(t->z, 100) && near(t->dz, 25),
               "cache replays GDML shapes in mm");
+        std::remove(cachePath.c_str());
+    }
+    {
+        // A cache written at a scene scale scans back in millimetres.
+        const std::string cachePath = "sc_test_gdml_cache_scaled.root";
+        auto o = quiet();
+        o.length_scale = 0.01;
+        auto src = SHiP::display::MakeGeometrySource(gdml, o);
+        SHiP::display::WriteGeometryCache(*src, cachePath, "gdml unit test (scaled)");
+        SHiP::display::CachedGeometrySource cache(cachePath, 0.01);
+        std::vector<Rec> hits;
+        const std::size_t visited =
+            cache.scan([&](const std::string& n, double z, double dz, int d) {
+                hits.push_back({n, 0, 0, z, 0, 0, dz, "", d});
+            });
+        const Rec* t = find(hits, "Target#0");
+        const Rec* j = find(hits, "Joint#3");
+        check(visited == 5 && hits.size() == 5, "cache scan reports every cached shape");
+        check(t && near(t->z, 100) && near(t->dz, 25), "cache scan reports mm (Target 100 +/- 25)");
+        check(j && near(j->z, -960) && near(j->dz, 90),
+              "cache scan uses the box origin (Joint spans -1050..-870 mm)");
+        check(cache.describe() == "geometry cache '" + cachePath + "'", "cache describe()");
         std::remove(cachePath.c_str());
     }
 

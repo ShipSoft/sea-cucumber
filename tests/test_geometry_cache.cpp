@@ -40,6 +40,8 @@ class FakeSource : public SHiP::display::IGeometrySource {
         }
         return 3;
     }
+    std::size_t scan(const SHiP::display::GeoScan&) override { return 0; }  // unused here
+    std::string describe() const override { return "fake"; }
 };
 }  // namespace
 

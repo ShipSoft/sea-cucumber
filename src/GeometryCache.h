@@ -35,9 +35,10 @@
 // =============================================================================
 
 #include <cstddef>
+#include <functional>
 #include <string>
 
-#include "GeoModelLoader.h"  // GeoEmit
+#include "GeometryCommon.h"  // GeoEmit, GeoScan
 #include "IGeometrySource.h"
 
 namespace SHiP::display {
@@ -54,19 +55,33 @@ std::size_t WriteGeometryCache(IGeometrySource& src, const std::string& out_path
                                const std::string& provenance = "");
 
 // An IGeometrySource that replays a display cache written by the above. Cheap
-// to construct; the file is read lazily in provide().
+// to construct; the file is read lazily in provide() / scan().
+//
+// @p length_scale is the GeoLoadOptions::length_scale the cache was WRITTEN
+// with (mm -> stored unit). provide() replays shapes as stored; scan() divides
+// by it to report millimetres like every other source. A cache has no options
+// of its own, so scan() reports every shape it holds.
 class CachedGeometrySource : public IGeometrySource {
    public:
-    explicit CachedGeometrySource(std::string cache_path) : path_(std::move(cache_path)) {}
+    explicit CachedGeometrySource(std::string cache_path, double length_scale = 1.0)
+        : path_(std::move(cache_path)), length_scale_(length_scale) {}
 
     std::size_t provide(const GeoEmit& emit) override;
+    std::size_t scan(const GeoScan& scan) override;
+    std::string describe() const override { return "geometry cache '" + path_ + "'"; }
 
     // True if `path` exists, opens, and carries a compatible cache tag. Lets
     // the app fall back to the live geometry when the cache is absent/stale.
     static bool isValidCache(const std::string& path);
 
    private:
+    // Read every entry; @p visit sees the stored (volume-owned) shape.
+    using Visit = std::function<void(const std::string& name, const TGeoShape* shape,
+                                     const TGeoHMatrix& m, int depth)>;
+    std::size_t replay(const Visit& visit);
+
     std::string path_;
+    double length_scale_ = 1.0;
 };
 
 }  // namespace SHiP::display
