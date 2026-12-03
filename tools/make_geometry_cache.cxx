@@ -69,7 +69,7 @@ int main(int argc, char* argv[]) {
     try {
         const auto mainSrc = SHiP::display::MakeGeometrySource(geometry, mainOpt);
         SHiP::display::WriteGeometryCache(*mainSrc, outPrefix + ".main.root",
-                                     "main envelope pass of " + geometry);
+                                          "main envelope pass of " + geometry);
 
         const auto regionSrc = SHiP::display::MakeGeometrySource(geometry, regionOpt);
         SHiP::display::WriteGeometryCache(
