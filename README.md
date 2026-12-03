@@ -74,7 +74,8 @@ pixi run sc --geometry ship_geometry.db --data output.root --view views/default.
 Flags: `--geometry <db|gdml>` (required), `--data <root>` (required), `--view <toml>`,
 `--ntuple <name>` (default `events`), `--event <i>`, `--scale <f>`, `--logo <dir>`,
 `--geo-cache <prefix>`. A bare `--geometry` filename is resolved against the CWD,
-then `$SHIPGEOMETRY_ROOT/share/geometry/`, matching aegir.
+then `$SHIPGEOMETRY_ROOT/share/geometry/`, matching aegir. The aliases `sc`,
+`run_event_display`, and `ED` all launch it.
 
 ## GDML geometry
 
@@ -90,8 +91,7 @@ The format is chosen by extension (`.gdml` / `.db`), or by file content for any
 other extension. GDML is parsed with ROOT's `TGDMLParse`, converted to mm, and
 walked with the same include/exclude/depth/z-window rules as a `.db`. GDML volume
 names usually differ from the GeoModel ones, so use `--inspect` to adapt the
-view config's patterns. See the [manual](docs/manual.md#6-gdml-geometry). The aliases `sc`,
-`run_event_display`, and `ED` all launch it.
+view config's patterns. See the [manual](docs/manual.md#6-gdml-geometry).
 
 ## Inspect the geometry
 

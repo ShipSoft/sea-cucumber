@@ -37,10 +37,14 @@ independently testable:
 
 - `IEventSource` — yields an event's hits, MC particles, etc.
   (`RNTupleEventSource` reads the `events` RNTuple).
-- `IGeometrySource` — emits geometry shapes (`GeoModelGeometrySource` walks the
-  GeoModel `.db`; `GdmlGeometrySource` walks a `.gdml` file;
-  `CachedGeometrySource` replays a pre-built cache). `MakeGeometrySource`
-  picks the `.db` or GDML backend from the `--geometry` file.
+- `IGeometrySource` — emits geometry shapes (`provide`) or reports volume names
+  and z positions without building shapes (`scan`, used by `--inspect` and
+  name-matched regions). `GeoModelGeometrySource` reads the GeoModel `.db`,
+  `GdmlGeometrySource` a `.gdml` file, and `CachedGeometrySource` replays a
+  pre-built cache. `MakeGeometrySource` picks the `.db` or GDML backend from the
+  `--geometry` file; it is the only place that looks at the format. The types
+  all backends share (`GeoLoadOptions`, the callbacks, name patterns, path
+  lookup) live in `GeometryCommon.h`.
 
 ---
 
@@ -248,7 +252,9 @@ pixi run sc --geometry files/ship_geometry.gdml --data files/llp_display.root \
   the walk passes through it. If an assembly matches `include` (or a region's
   `match`), its children count as matched — the assembly acts as a subsystem
   envelope. `--inspect` and region `match` report assemblies with the z span of
-  their contents.
+  their contents. An assembly does not count as a level for `max_depth` (or
+  `--inspect`'s depth): its children sit at the assembly's own depth, so a
+  subsystem grouped in an assembly is not lost at the depth limit.
 - **Shapes.** All TGeo solids GDML produces are supported, including booleans,
   polycones/polyhedra, extruded solids, ellipsoids and elliptical cones. Rarer
   ones (tessellated, twisted) are drawn through a scaled wrapper; half-spaces

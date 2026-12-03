@@ -9,9 +9,14 @@
   `make_web_data`, `make_geometry_cache` and `make_demo_event`.
   `GdmlGeometrySource` parses with `TGDMLParse`, emits in mm under the same
   include/exclude/depth/z-window rules as the GeoModel walk, treats matching
-  `<assembly>`s as envelopes, and leaves any existing `gGeoManager` untouched.
-  `MakeGeometrySource` / `ScanGeometry` pick the backend by extension, then
-  by file content. New `test_gdml_geometry` test.
+  `<assembly>`s as envelopes (without counting them as a depth level), and
+  leaves any existing `gGeoManager` untouched, also when parsing fails.
+  `MakeGeometrySource` picks the backend by extension, then by file content,
+  and is the only place that does. `IGeometrySource` gains `scan()` (also on
+  the cache, replacing the display's separate cache-replay scan) and
+  `describe()`. Types shared by all backends move to `GeometryCommon.h`, and
+  `ResolveGeometryDbPath` becomes `ResolveGeometryPath`. New
+  `test_gdml_geometry` test.
 - Standalone REve event display reading the official SHiP data model (RNTuple)
   and GeoModel `.db` geometry.
 - `IEventSource` / `RNTupleEventSource`: tolerant reader of the `events` ntuple
