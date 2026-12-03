@@ -110,7 +110,7 @@ bool CachedGeometrySource::isValidCache(const std::string& path) {
     return title.rfind(std::string("v") + std::to_string(kGeometryCacheVersion) + " ", 0) == 0;
 }
 
-std::size_t CachedGeometrySource::provide(const GeoEmit& emit) {
+std::size_t CachedGeometrySource::replay(const Visit& visit) {
     std::unique_ptr<TFile> f(TFile::Open(path_.c_str(), "READ"));
     if (!f || f->IsZombie()) {
         throw std::runtime_error("GeometryCache: cannot open cache '" + path_ + "'");
@@ -146,14 +146,34 @@ std::size_t CachedGeometrySource::provide(const GeoEmit& emit) {
         m.SetRotation(rot);
         m.SetTranslation(tr);
 
-        // The callback takes ownership of the shape, so hand it a clone rather
-        // than the volume-owned original.
-        auto* clone = static_cast<TGeoShape*>(vol->GetShape()->Clone());
-        emit(name ? *name : std::string(), clone, m, depth);
+        visit(name ? *name : std::string(), vol->GetShape(), m, depth);
         ++n;
     }
+    return n;
+}
+
+std::size_t CachedGeometrySource::provide(const GeoEmit& emit) {
+    const std::size_t n =
+        replay([&](const std::string& name, const TGeoShape* shape, const TGeoHMatrix& m, int d) {
+            // The callback takes ownership of the shape, so hand it a clone
+            // rather than the volume-owned original.
+            emit(name, static_cast<TGeoShape*>(shape->Clone()), m, d);
+        });
     std::cout << "[GeometryCache] replayed " << n << " shapes from '" << path_ << "'\n";
     return n;
+}
+
+std::size_t CachedGeometrySource::scan(const GeoScan& scan) {
+    const double toMm = (length_scale_ > 0.0) ? 1.0 / length_scale_ : 1.0;
+    return replay(
+        [&](const std::string& name, const TGeoShape* shape, const TGeoHMatrix& m, int d) {
+            double zc = 0.0, dz = 0.0;
+            if (WorldZExtent(shape, m, zc, dz)) {
+                scan(name, zc * toMm, dz * toMm, d);
+            } else {
+                scan(name, m.GetTranslation()[2] * toMm, -1.0, d);
+            }
+        });
 }
 
 }  // namespace SHiP::display

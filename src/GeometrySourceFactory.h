@@ -17,40 +17,28 @@
 //  ("SQLite format 3" vs an XML document). Unknown files default to GeoModel,
 //  which keeps the historical behaviour and its error message.
 //
-//  Path resolution is shared by both formats: absolute paths as-is, then the
-//  CWD, then $SHIPGEOMETRY_ROOT/share/geometry/ (the aegir convention).
+//  The path is resolved once, here (ResolveGeometryPath: absolute as-is, then
+//  the CWD, then $SHIPGEOMETRY_ROOT/share/geometry/), and the file is sniffed
+//  once, here. This is the only place that dispatches on the format: callers
+//  use the returned source's provide() / scan() / describe().
 // =============================================================================
 
-#include <cstddef>
 #include <memory>
 #include <string>
 
-#include "GeoModelLoader.h"  // GeoLoadOptions, GeoScan
+#include "GeometryCommon.h"  // GeoLoadOptions
 #include "IGeometrySource.h"
 
 namespace SHiP::display {
 
 enum class GeometryFormat { GeoModelDb, Gdml };
 
-/// Short human-readable name ("GeoModel .db" / "GDML") for log lines.
-const char* GeometryFormatName(GeometryFormat f);
-
 /// Decide the format of @p path (see header comment). Does not resolve the
-/// path; pass an already-resolved one if you want content sniffing to work for
-/// files found via $SHIPGEOMETRY_ROOT.
+/// path. Exposed for tests; tools should call MakeGeometrySource.
 GeometryFormat DetectGeometryFormat(const std::string& path);
-
-/// Resolve @p file with the shared CWD -> $SHIPGEOMETRY_ROOT convention.
-/// (Same as ResolveGeometryDbPath, named for what it now covers.)
-std::string ResolveGeometryPath(const std::string& file);
 
 /// Build the provider for @p file (bare name or path, .db or .gdml).
 std::unique_ptr<IGeometrySource> MakeGeometrySource(const std::string& file, GeoLoadOptions opt);
-
-/// Shape-free name/position scan of @p resolved_path, dispatched on format.
-/// Same contract as ScanGeoModelDB. Returns the number of volumes visited.
-std::size_t ScanGeometry(const std::string& resolved_path, const GeoLoadOptions& opt,
-                         const GeoScan& scan);
 
 }  // namespace SHiP::display
 

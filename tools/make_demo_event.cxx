@@ -42,7 +42,7 @@
 #include <string>
 #include <vector>
 
-#include "GeoModelLoader.h"
+#include "GeometryCommon.h"
 #include "GeometrySourceFactory.h"
 #include "SHiP/MCParticle.hpp"
 #include "SHiP/SimHit.hpp"

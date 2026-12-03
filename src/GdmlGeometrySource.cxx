@@ -52,14 +52,13 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <regex>
 #include <set>
 #include <stdexcept>
 #include <typeinfo>
 #include <utility>
 #include <vector>
-
-#include "GeoModelGeometrySource.h"  // ResolveGeometryDbPath (same convention)
 
 namespace SHiP::display {
 
@@ -149,27 +148,9 @@ TGeoShape* cloneXtru(const TGeoXtru* x, double f) {
 //  Extents
 // -----------------------------------------------------------------------------
 
-// World-frame z centre and z half-extent (TGeo length units) of a volume's
-// bounding box, placed with @p toWorld. Uses the box origin, so shapes whose
-// box is off-centre (booleans, assemblies, asymmetric pcons) are handled.
+// World z centre / half-extent of a volume's box (TGeo length units).
 bool worldZExtent(const TGeoVolume* v, const TGeoHMatrix& toWorld, double& zc, double& dz) {
-    const auto* bb = v ? dynamic_cast<const TGeoBBox*>(v->GetShape()) : nullptr;
-    if (!bb) return false;
-    const double dx = bb->GetDX(), dy = bb->GetDY(), dzl = bb->GetDZ();
-    if (!(std::isfinite(dx) && std::isfinite(dy) && std::isfinite(dzl))) return false;
-    if (dx < 0 || dy < 0 || dzl < 0) return false;  // run-time/undefined shape
-    Double_t o[3] = {0, 0, 0};
-    if (const Double_t* org = bb->GetOrigin()) {
-        o[0] = org[0];
-        o[1] = org[1];
-        o[2] = org[2];
-    }
-    Double_t w[3];
-    toWorld.LocalToMaster(o, w);
-    const Double_t* R = toWorld.GetRotationMatrix();  // row-major 3x3
-    zc = w[2];
-    dz = std::abs(R[6]) * dx + std::abs(R[7]) * dy + std::abs(R[8]) * dzl;
-    return true;
+    return v && WorldZExtent(v->GetShape(), toWorld, zc, dz);
 }
 
 // An assembly's box is derived from its daughters; make sure it is current
@@ -261,8 +242,10 @@ void walk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth, bo
         if (excl) continue;  // prune: neither emit nor descend into the subtree
 
         if (assembly) {
-            // Nothing to draw; walk through, handing the match down.
-            walk(child, childToWorld, depth + 1, incl, st);
+            // Nothing to draw; walk through, handing the match down. Same
+            // depth: an assembly only groups volumes, so it doesn't use up a
+            // level (see the header).
+            walk(child, childToWorld, depth, incl, st);
             continue;
         }
 
@@ -315,7 +298,9 @@ void scanWalk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth
             }
             if (opt.stop_at_match) continue;
         }
-        scanWalk(child, childToWorld, depth + 1, opt, include, exclude, scan, toMm, visited);
+        // Assemblies don't use up a level (see the header).
+        const int childDepth = child->IsAssembly() ? depth : depth + 1;
+        scanWalk(child, childToWorld, childDepth, opt, include, exclude, scan, toMm, visited);
     }
 }
 
@@ -488,11 +473,17 @@ GdmlWorld GetCachedGdmlWorld(const std::string& gdml_path) {
     if (!std::filesystem::is_regular_file(gdml_path)) return {};
 
     // See the file header: park the caller's gGeoManager so constructing ours
-    // does not delete it (and every shape registered with it).
-    TGeoManager* previous = gGeoManager;
+    // does not delete it (and every shape registered with it). The guard puts
+    // it back on every exit, exceptions included. It is declared BEFORE the
+    // manager so it runs AFTER the manager is deleted on failure: TGeoManager's
+    // destructor resets gGeoManager itself.
+    struct RestoreGeoManager {
+        TGeoManager* saved;
+        ~RestoreGeoManager() { gGeoManager = saved; }
+    } restore{gGeoManager};
     gGeoManager = nullptr;
 
-    auto* manager = new TGeoManager("sea_cucumber_gdml", gdml_path.c_str());
+    std::unique_ptr<TGeoManager> manager(new TGeoManager("sea_cucumber_gdml", gdml_path.c_str()));
     TGeoVolume* world = nullptr;
     {
         TGDMLParse parser;  // reads gGeoManager's default units in its ctor
@@ -506,11 +497,9 @@ GdmlWorld GetCachedGdmlWorld(const std::string& gdml_path) {
         out.world = world;
         // TGDMLParse converts every length into the process-wide default unit.
         out.mm_per_unit = (TGeoManager::GetDefaultUnits() == TGeoManager::kG4Units) ? 1.0 : 10.0;
-        cache.emplace(gdml_path, GdmlHolder{manager, out});
-    } else {
-        delete manager;
+        cache.emplace(gdml_path, GdmlHolder{manager.get(), out});
+        manager.release();  // owned by the cache for the process lifetime
     }
-    gGeoManager = previous;
     return out;
 }
 
@@ -559,11 +548,17 @@ std::size_t ScanGdml(const std::string& gdml_path, const GeoLoadOptions& opt, co
 
 GdmlGeometrySource::GdmlGeometrySource(std::string gdmlFile, GeoLoadOptions opt)
     : gdmlFile_(std::move(gdmlFile)),
-      resolved_(ResolveGeometryDbPath(gdmlFile_)),
+      resolved_(ResolveGeometryPath(gdmlFile_)),
       opt_(std::move(opt)) {}
 
 std::size_t GdmlGeometrySource::provide(const GeoEmit& emit) {
     return LoadGdml(resolved_, opt_, emit);
 }
+
+std::size_t GdmlGeometrySource::scan(const GeoScan& scan) {
+    return ScanGdml(resolved_, opt_, scan);
+}
+
+std::string GdmlGeometrySource::describe() const { return "GDML '" + resolved_ + "'"; }
 
 }  // namespace SHiP::display

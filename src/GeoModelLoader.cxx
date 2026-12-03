@@ -562,52 +562,6 @@ void scanWalk(const GeoVPhysVol* vol, const GeoTrf::Transform3D& parentToWorld, 
 
 }  // namespace
 
-std::regex CompileNamePattern(const std::string& pattern, bool icase) {
-    const auto flags =
-        icase ? (std::regex::ECMAScript | std::regex::icase) : std::regex::ECMAScript;
-    try {
-        return std::regex(pattern, flags);
-    } catch (const std::regex_error&) {
-        // Not a regex -- treat it as a glob ("*ms*" -> ".*ms.*").
-        std::string re;
-        re.reserve(pattern.size() * 2);
-        for (const char ch : pattern) {
-            switch (ch) {
-                case '*':
-                    re += ".*";
-                    break;
-                case '?':
-                    re += '.';
-                    break;
-                case '.':
-                case '+':
-                case '(':
-                case ')':
-                case '[':
-                case ']':
-                case '{':
-                case '}':
-                case '^':
-                case '$':
-                case '|':
-                case '\\':
-                    re += '\\';
-                    re += ch;
-                    break;
-                default:
-                    re += ch;
-            }
-        }
-        try {
-            return std::regex(re, flags);
-        } catch (const std::regex_error& e) {
-            std::cerr << "[GeoModelLoader] unusable name pattern '" << pattern << "' (" << e.what()
-                      << ") -- it will match nothing\n";
-            return std::regex("(?!)");  // never matches
-        }
-    }
-}
-
 std::size_t ScanGeoModelDB(const std::string& db_path, const GeoLoadOptions& opt,
                            const GeoScan& scan) {
     const GeoVPhysVol* world = GetCachedGeoModelWorld(db_path);

@@ -46,10 +46,6 @@ bool looksLikeGdml(const std::string& head) {
 
 }  // namespace
 
-const char* GeometryFormatName(GeometryFormat f) {
-    return f == GeometryFormat::Gdml ? "GDML" : "GeoModel .db";
-}
-
 GeometryFormat DetectGeometryFormat(const std::string& path) {
     const std::string ext = lowerExtension(path);
     if (ext == ".gdml") return GeometryFormat::Gdml;
@@ -66,22 +62,14 @@ GeometryFormat DetectGeometryFormat(const std::string& path) {
     return GeometryFormat::GeoModelDb;  // historical default
 }
 
-std::string ResolveGeometryPath(const std::string& file) { return ResolveGeometryDbPath(file); }
-
 std::unique_ptr<IGeometrySource> MakeGeometrySource(const std::string& file, GeoLoadOptions opt) {
+    // Resolve once and hand the sources the resolved path (resolving an
+    // already-resolved path is a no-op), so lookup and sniffing agree.
     const std::string resolved = ResolveGeometryPath(file);
     if (DetectGeometryFormat(resolved) == GeometryFormat::Gdml) {
-        return std::make_unique<GdmlGeometrySource>(file, std::move(opt));
+        return std::make_unique<GdmlGeometrySource>(resolved, std::move(opt));
     }
-    return std::make_unique<GeoModelGeometrySource>(file, std::move(opt));
-}
-
-std::size_t ScanGeometry(const std::string& resolved_path, const GeoLoadOptions& opt,
-                         const GeoScan& scan) {
-    if (DetectGeometryFormat(resolved_path) == GeometryFormat::Gdml) {
-        return ScanGdml(resolved_path, opt, scan);
-    }
-    return ScanGeoModelDB(resolved_path, opt, scan);
+    return std::make_unique<GeoModelGeometrySource>(resolved, std::move(opt));
 }
 
 }  // namespace SHiP::display

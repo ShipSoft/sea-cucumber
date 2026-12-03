@@ -76,6 +76,7 @@ add_library(
     src/GeoModelGeometrySource.cxx
     src/GdmlGeometrySource.cxx
     src/GeometrySourceFactory.cxx
+    src/GeometryCommon.cxx
     src/ShapeMesh.cxx
     src/ViewConfig.cxx
     src/GeometryCache.cxx
