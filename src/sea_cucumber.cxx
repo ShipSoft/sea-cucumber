@@ -3,7 +3,10 @@
 // =============================================================================
 //  sea_cucumber -- the SHiP event display.
 //
-//  Inputs: --geometry <ship.db>  --data <events.root>  [--view <view.toml>]
+//  Inputs: --geometry <ship.db|ship.gdml>  --data <events.root>  [--view <view.toml>]
+//
+//  The geometry may be a GeoModel SQLite .db or a GDML file; the backend is
+//  picked by MakeGeometrySource (extension, then file content).
 //
 //  Draws the detector geometry, the event HITS (pink, size ramped by energy)
 //  and the TRUTH decay-vertex marker. No fabricated tracks/reco.
@@ -46,14 +49,15 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <memory>
 #include <regex>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "EventNavigator.h"
-#include "GeoModelGeometrySource.h"
 #include "GeometryCache.h"
+#include "GeometrySourceFactory.h"
 #include "IEventSource.h"
 #include "IGeometrySource.h"
 #include "RNTupleEventSource.h"
@@ -164,7 +168,7 @@ class EventDisplay {
 
     // Whole-detector geometry (subsystem envelopes) into the large viewer.
     void loadGeometry(IGeometrySource& src) {
-        std::cout << "[sea_cucumber] reading geometry database..." << std::endl;
+        std::cout << "[sea_cucumber] reading geometry..." << std::endl;
         const auto t0 = std::chrono::steady_clock::now();
         const std::size_t n = src.provide(
             [&](const std::string& name, TGeoShape* shape, const TGeoHMatrix& global, int) {
@@ -239,56 +243,49 @@ class EventDisplay {
         return {uLo, uHi};
     }
 
-    // Resolve region windows by REPLAYING a geometry source (a cache), instead
-    // of scanning the live .db. Used on the --geo-cache path so the database is
-    // never touched. Costs one extra replay of the (already reduced) region
-    // cache -- cheap compared to a GeoModel build.
-    std::pair<double, double> resolveRegionWindowsFromSource(IGeometrySource& src) {
-        std::vector<double> lo(regions_.size(), 1e30), hi(regions_.size(), -1e30);
-        std::vector<std::size_t> nmatch(regions_.size(), 0);
-        std::vector<std::regex> res(regions_.size());
-        std::vector<bool> useRgx(regions_.size(), false);
-        for (std::size_t k = 0; k < regions_.size(); ++k) {
-            const auto& c = regions_[k].cfg;
-            if (c.hasAnyWindow() || c.match.empty()) continue;
-            try {
-                res[k] = std::regex(c.match, std::regex::ECMAScript | std::regex::icase);
-                useRgx[k] = true;
-            } catch (const std::regex_error& e) {
-                std::cerr << "[sea_cucumber] region '" << c.name << "': bad match regex ("
-                          << e.what() << ")\n";
-            }
+    // True when some region takes its z window from a name match, i.e. the
+    // geometry has to be scanned before the regions can be built.
+    bool needsRegionScan() const {
+        for (const auto& r : regions_) {
+            if (!r.cfg.hasAnyWindow() && !r.cfg.match.empty()) return true;
         }
-        src.provide([&](const std::string& name, TGeoShape* shape, const TGeoHMatrix& g, int) {
-            const double z = g.GetTranslation()[2] / scale_;
-            double dz = 0.0;
-            if (const auto* bb = dynamic_cast<const TGeoBBox*>(shape)) dz = bb->GetDZ() / scale_;
-            for (std::size_t k = 0; k < regions_.size(); ++k) {
-                if (useRgx[k] && std::regex_search(name, res[k])) {
-                    lo[k] = std::min(lo[k], z - dz);
-                    hi[k] = std::max(hi[k], z + dz);
-                    ++nmatch[k];
-                }
-            }
-            delete shape;  // we own the emitted shape in this scan-only replay
-        });
-        return finalizeWindows(lo, hi, nmatch);
+        return false;
     }
 
-    std::pair<double, double> resolveRegionWindows(const std::string& dbPath,
-                                                   const GeoLoadOptions& baseOpt) {
-        bool needScan = false;
+    // Options for the shape-free scan that locates the regions' subsystems.
+    GeoLoadOptions regionScanOptions(const GeoLoadOptions& baseOpt) const {
+        GeoLoadOptions scanOpt = baseOpt;
+        // Bounded depth: the scan descends through NON-matching volumes, so
+        // an unbounded one walks the entire geometry. Subsystem envelopes
+        // are shallow, so a small depth finds them at a fraction of the
+        // cost. Configurable via `scan_depth`.
+        scanOpt.max_depth = view_.scan_depth;
+        scanOpt.stop_at_match = true;  // and stop at the envelope itself
+        scanOpt.icase = true;          // names vary in capitalisation
+        // Only report volumes a region actually asked for: the walk then
+        // descends just far enough to find each subsystem envelope instead
+        // of touching every volume in the geometry.
+        scanOpt.include.clear();
         for (const auto& r : regions_) {
-            if (!r.cfg.hasAnyWindow() && !r.cfg.match.empty()) needScan = true;
+            if (!r.cfg.hasAnyWindow() && !r.cfg.match.empty()) {
+                scanOpt.include.push_back(r.cfg.match);
+            }
         }
+        return scanOpt;
+    }
 
+    // Resolve every region's z window: explicit windows as configured, name-
+    // matched ones from a shape-free scan of @p src. Any source works -- a
+    // live .db/.gdml built with regionScanOptions(), or the region cache, so
+    // the --geo-cache path never touches the geometry file.
+    std::pair<double, double> resolveRegionWindows(IGeometrySource& src) {
         // Per-region accumulators for the name-derived windows.
         std::vector<double> lo(regions_.size(), 1e30), hi(regions_.size(), -1e30);
         std::vector<std::size_t> nmatch(regions_.size(), 0);
         std::vector<std::regex> res(regions_.size());
         std::vector<bool> useRgx(regions_.size(), false);
 
-        if (needScan) {
+        if (needsRegionScan()) {
             for (std::size_t k = 0; k < regions_.size(); ++k) {
                 const auto& c = regions_[k].cfg;
                 if (c.hasAnyWindow() || c.match.empty()) continue;
@@ -300,28 +297,11 @@ class EventDisplay {
                               << e.what() << ")\n";
                 }
             }
-            GeoLoadOptions scanOpt = baseOpt;
-            // Bounded depth: the scan descends through NON-matching volumes, so
-            // an unbounded one walks the entire geometry. Subsystem envelopes
-            // are shallow, so a small depth finds them at a fraction of the
-            // cost. Configurable via `scan_depth`.
-            scanOpt.max_depth = view_.scan_depth;
-            scanOpt.stop_at_match = true;  // and stop at the envelope itself
-            scanOpt.icase = true;          // names vary in capitalisation
-            // Only report volumes a region actually asked for: the walk then
-            // descends just far enough to find each subsystem envelope instead
-            // of touching every volume in the geometry.
-            scanOpt.include.clear();
-            for (const auto& r : regions_) {
-                if (!r.cfg.hasAnyWindow() && !r.cfg.match.empty()) {
-                    scanOpt.include.push_back(r.cfg.match);
-                }
-            }
-            std::cout << "[sea_cucumber] scanning geometry for region windows (depth <= "
-                      << scanOpt.max_depth << ")..." << std::endl;
+            std::cout << "[sea_cucumber] scanning " << src.describe() << " for region windows..."
+                      << std::endl;
             const auto t0 = std::chrono::steady_clock::now();
-            const std::size_t visited = ScanGeoModelDB(
-                dbPath, scanOpt, [&](const std::string& name, double z, double dz, int) {
+            const std::size_t visited =
+                src.scan([&](const std::string& name, double z, double dz, int) {
                     // Use the measured extent when available so the window
                     // covers the whole subsystem, not just its origin.
                     const double half = (dz >= 0.0) ? dz : 0.0;
@@ -763,7 +743,7 @@ class EventDisplay {
 namespace {
 void usage(const char* a0) {
     std::cerr << "Usage: " << a0
-              << " --geometry <ship.db> --data <events.root> [--view <view.toml>]\n"
+              << " --geometry <ship.db|ship.gdml> --data <events.root> [--view <view.toml>]\n"
                  "               [--ntuple <name>] [--event <i>] [--scale <f>] [--logo <dir>]\n"
                  "               [--geo-cache <prefix>]  use/require cached geometry (see "
                  "make_geometry_cache)\n"
@@ -864,9 +844,9 @@ int main(int argc, char* argv[]) {
         if (useFilter) filter = SHiP::display::CompileNamePattern(inspectMatch, true);
 
         double gLo = 1e30, gHi = -1e30;
-        const std::string dbPath = SHiP::display::ResolveGeometryDbPath(geometry);
-        const std::size_t visited = SHiP::display::ScanGeoModelDB(
-            dbPath, io, [&](const std::string& n, double z, double dz, int d) {
+        const auto inspectSrc = SHiP::display::MakeGeometrySource(geometry, io);
+        const std::size_t visited =
+            inspectSrc->scan([&](const std::string& n, double z, double dz, int d) {
                 if (useFilter && !std::regex_search(n, filter)) return;
                 auto& a = agg[n];
                 ++a.count;
@@ -881,8 +861,8 @@ int main(int argc, char* argv[]) {
                 if (inspectAll) rows.push_back({n, z, dz, d});
             });
 
-        std::cout << "\n=== geometry inventory: " << dbPath << " (depth <= " << inspectDepth << ", "
-                  << visited << " volumes visited";
+        std::cout << "\n=== geometry inventory: " << inspectSrc->describe()
+                  << " (depth <= " << inspectDepth << ", " << visited << " volumes visited";
         if (useFilter) std::cout << ", filter \"" << inspectMatch << "\"";
         std::cout << ") ===\n"
                   << "  copy a name (or a wildcard over it) into a region's `exclude` to hide "
@@ -932,7 +912,10 @@ int main(int argc, char* argv[]) {
     geoOpt.max_depth = view.geometry.max_depth;
     geoOpt.stop_at_match = view.geometry.stop_at_match;
     geoOpt.length_scale = view.hit_scale;
-    SHiP::display::GeoModelGeometrySource geoSrc(geometry, geoOpt);
+    // .db -> GeoModel, .gdml -> GDML; both emit identically from here on.
+    const std::unique_ptr<SHiP::display::IGeometrySource> geoSrc =
+        SHiP::display::MakeGeometrySource(geometry, geoOpt);
+    std::cout << "[sea_cucumber] geometry: " << geoSrc->describe() << "\n";
 
     // Deeper walk feeding the zoom regions.
     SHiP::display::GeoLoadOptions regionOpt = geoOpt;
@@ -955,7 +938,7 @@ int main(int argc, char* argv[]) {
 
     // Prefer cached geometry when a valid cache is present: it skips the
     // multi-second GeoModel read entirely (ALICE O2 event-display pattern,
-    // arXiv:2503.00088). Falls back to the live .db otherwise.
+    // arXiv:2503.00088). Falls back to the live geometry file otherwise.
     const std::string mainCachePath = geoCache.empty() ? "" : geoCache + ".main.root";
     const std::string regionCachePath = geoCache.empty() ? "" : geoCache + ".region.root";
     const bool useCache = !geoCache.empty() &&
@@ -963,8 +946,8 @@ int main(int argc, char* argv[]) {
                           SHiP::display::CachedGeometrySource::isValidCache(regionCachePath);
     if (!geoCache.empty() && !useCache) {
         std::cerr << "[sea_cucumber] geometry cache '" << geoCache
-                  << ".{main,region}.root' missing or stale -- falling back to the .db "
-                     "(run make_geometry_cache to build it)\n";
+                  << ".{main,region}.root' missing or stale -- falling back to '" << geometry
+                  << "' (run make_geometry_cache to build it)\n";
     }
 
     try {
@@ -972,19 +955,21 @@ int main(int argc, char* argv[]) {
             std::cout << "[sea_cucumber] using geometry cache '" << geoCache << ".*'\n";
             SHiP::display::CachedGeometrySource mainCache(mainCachePath);
             ed.loadGeometry(mainCache);
-            // Resolve windows from the region cache (no .db touch), then replay
+            // Resolve windows from the region cache (no geometry read), then replay
             // it to build. The cache is already depth/exclude-bounded, so no z
             // restriction is needed.
-            SHiP::display::CachedGeometrySource regionScan(regionCachePath);
-            ed.resolveRegionWindowsFromSource(regionScan);
+            SHiP::display::CachedGeometrySource regionScan(regionCachePath, view.hit_scale);
+            ed.resolveRegionWindows(regionScan);
             SHiP::display::CachedGeometrySource regionCache(regionCachePath);
             ed.loadRegionGeometry(regionCache);
         } else {
-            ed.loadGeometry(geoSrc);
+            ed.loadGeometry(*geoSrc);
 
             // Resolve the region windows with a cheap, shape-free scan, then
             // restrict the expensive walk to their union.
-            const auto [uLo, uHi] = ed.resolveRegionWindows(geoSrc.resolvedPath(), regionOpt);
+            const auto scanSrc =
+                SHiP::display::MakeGeometrySource(geometry, ed.regionScanOptions(regionOpt));
+            const auto [uLo, uHi] = ed.resolveRegionWindows(*scanSrc);
             if (uHi > uLo && uLo > -1e29 && uHi < 1e29) {
                 const double pad = 0.1 * std::max(1.0, uHi - uLo);
                 regionOpt.use_z_window = true;
@@ -993,8 +978,8 @@ int main(int argc, char* argv[]) {
                 std::cout << "[sea_cucumber] region walk restricted to z ["
                           << regionOpt.z_window_min << ", " << regionOpt.z_window_max << "] mm\n";
             }
-            SHiP::display::GeoModelGeometrySource regionSrc(geometry, regionOpt);
-            ed.loadRegionGeometry(regionSrc);
+            const auto regionSrc = SHiP::display::MakeGeometrySource(geometry, regionOpt);
+            ed.loadRegionGeometry(*regionSrc);
         }
     } catch (const std::exception& e) {
         std::cerr << "[sea_cucumber] geometry load failed: " << e.what() << "\n";

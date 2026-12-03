@@ -11,9 +11,10 @@
 //  (via SHiPGeometryService when available) and walks it into REve shapes with
 //  WalkGeoModelWorld.
 //
-//  DB path resolution follows the aegir convention exactly: a bare filename is
-//  resolved against the current working directory first, then against
-//  $SHIPGEOMETRY_ROOT/share/geometry/. An absolute path is used as-is.
+//  DB path resolution follows the aegir convention exactly (ResolveGeometryPath
+//  in GeometryCommon.h): a bare filename is resolved against the current
+//  working directory first, then against $SHIPGEOMETRY_ROOT/share/geometry/.
+//  An absolute path is used as-is.
 //
 //  Build-time switch SHIP_USE_GEOMETRY_SERVICE selects the world source:
 //    * defined  -> obtain the world from SHiPGeometryService (aegir way)
@@ -37,6 +38,8 @@ class GeoModelGeometrySource : public IGeometrySource {
     GeoModelGeometrySource(std::string dbFile, GeoLoadOptions opt);
 
     std::size_t provide(const GeoEmit& emit) override;
+    std::size_t scan(const GeoScan& scan) override;
+    std::string describe() const override;
 
     /// The path the constructor resolved @p dbFile to (for logging/errors).
     const std::string& resolvedPath() const { return resolved_; }
@@ -46,11 +49,6 @@ class GeoModelGeometrySource : public IGeometrySource {
     std::string resolved_;
     GeoLoadOptions opt_;
 };
-
-/// Resolve a GeoModel .db path the aegir way: absolute -> as-is; else CWD;
-/// else $SHIPGEOMETRY_ROOT/share/geometry/<file>. Returns @p dbFile unchanged
-/// if nothing matched, so the caller's open emits the not-found error.
-std::string ResolveGeometryDbPath(const std::string& dbFile);
 
 }  // namespace SHiP::display
 
