@@ -19,7 +19,9 @@
 #include <TGeoScaledShape.h>
 #include <TGeoShape.h>
 #include <TGeoSphere.h>
+#include <TGeoTube.h>
 #include <TGeoXtru.h>
+#include <TObjArray.h>
 
 #include <algorithm>
 #include <cmath>
@@ -29,11 +31,13 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 #include "GdmlGeometrySource.h"
 #include "GeometryCache.h"
 #include "GeometrySourceFactory.h"
+#include "ShapeMesh.h"
 
 namespace {
 int failures = 0;
@@ -46,6 +50,21 @@ void check(bool ok, const std::string& what) {
 bool near(double a, double b, double tol = 1e-6) {
     return std::abs(a - b) <= tol * std::max(1.0, std::abs(b));
 }
+// True if the triangles' vertices span exactly [-hx,hx] x [-hy,hy] x [-hz,hz].
+bool extentIs(const std::vector<double>& v, const std::vector<int>& tri, double hx, double hy,
+              double hz) {
+    if (tri.empty()) return false;
+    double lo[3] = {1e30, 1e30, 1e30}, hi[3] = {-1e30, -1e30, -1e30};
+    for (int i : tri) {
+        for (int a = 0; a < 3; ++a) {
+            lo[a] = std::min(lo[a], v[3 * i + a]);
+            hi[a] = std::max(hi[a], v[3 * i + a]);
+        }
+    }
+    return near(lo[0], -hx) && near(hi[0], hx) && near(lo[1], -hy) && near(hi[1], hy) &&
+           near(lo[2], -hz) && near(hi[2], hz);
+}
+
 void writeFile(const std::string& path, const std::string& text) { std::ofstream(path) << text; }
 
 // World (40 m long) holding, in daughter order:
@@ -154,7 +173,7 @@ std::vector<Rec> collect(SHiP::display::IGeometrySource& src) {
             r.dz = bb->GetDZ();
         }
         out.push_back(r);
-        delete shape;  // ownership is ours
+        SHiP::display::DeleteShapeTree(shape);  // ownership is ours
     });
     return out;
 }
@@ -268,7 +287,7 @@ int main() {
                 if (const TGeoMatrix* rm = c->GetBoolNode()->GetRightMatrix())
                     shiftZ = rm->GetTranslation()[2];
             }
-            delete shape;
+            SHiP::display::DeleteShapeTree(shape);
         });
         check(near(shiftZ, 80), "union's second operand shifted by 80 mm");
     }
@@ -417,10 +436,75 @@ int main() {
         auto* ell = new TGeoScaledShape(sph, new TGeoScale(1, 2, 3));  // GDML ellipsoid
         auto* c = dynamic_cast<TGeoScaledShape*>(SHiP::display::CloneScaledShape(ell, 10));
         const Double_t* k = c ? c->GetScale()->GetScale() : nullptr;
-        check(c && c->GetShape() == sph && k && near(k[0], 10) && near(k[1], 20) &&
-                  near(k[2], 30) && near(c->GetDZ(), 300),
-              "scaled shape folds the length factor into its scale");
-        delete c;
+        const auto* in = c ? dynamic_cast<const TGeoSphere*>(c->GetShape()) : nullptr;
+        check(c && in && in != sph && near(in->GetRmax(), 10) && k && near(k[0], 10) &&
+                  near(k[1], 20) && near(k[2], 30) && near(c->GetDZ(), 300),
+              "scaled shape: own copy of the inner shape, length factor folded into the scale");
+        SHiP::display::DeleteShapeTree(c);
+    }
+
+    // --- <scaledSolid> around a boolean: folded into a bare boolean ---------------
+    {
+        // Box minus a bar through it, as in the review's reproducer.
+        auto makeSub = [] {
+            auto* box = new TGeoBBox(10., 10., 10.);
+            auto* bar = new TGeoBBox(20., 2., 2.);
+            return new TGeoCompositeShape("", new TGeoSubtraction(box, bar, nullptr, nullptr));
+        };
+        auto* scaled = new TGeoScaledShape(makeSub(), new TGeoScale(2., 1., 1.));
+        TGeoShape* out = SHiP::display::CloneScaledShape(scaled, 10.);
+        check(out && typeid(*out) == typeid(TGeoCompositeShape),
+              "scaled boolean comes back as a bare TGeoCompositeShape");
+        std::vector<double> v;
+        std::vector<int> t;
+        check(out && SHiP::display::TessellateShape(out, v, t) && extentIs(v, t, 200, 100, 100),
+              "scaled boolean meshes with the scale applied (half-extents 200/100/100)");
+        SHiP::display::DeleteShapeTree(out);
+
+        auto* mirrored = new TGeoScaledShape(makeSub(), new TGeoScale(-1., 1., 1.));
+        check(SHiP::display::CloneScaledShape(mirrored, 1.) == nullptr,
+              "mirroring scale around a boolean is refused (would mesh inside out)");
+
+        // Operand rotated 45 deg about z: a uniform scale still folds, a
+        // non-uniform one can't be expressed per operand and is refused.
+        auto makeRotated = [] {
+            auto* rot = new TGeoRotation();
+            rot->RotateZ(45.);
+            auto* a = new TGeoBBox(10., 10., 10.);
+            auto* b = new TGeoBBox(5., 5., 5.);
+            return new TGeoCompositeShape("", new TGeoUnion(a, b, nullptr, rot));
+        };
+        TGeoShape* uni = SHiP::display::CloneScaledShape(
+            new TGeoScaledShape(makeRotated(), new TGeoScale(3., 3., 3.)), 1.);
+        check(uni && typeid(*uni) == typeid(TGeoCompositeShape),
+              "uniform scale folds into a boolean with a rotated operand");
+        SHiP::display::DeleteShapeTree(uni);
+        check(SHiP::display::CloneScaledShape(
+                  new TGeoScaledShape(makeRotated(), new TGeoScale(2., 1., 1.)), 1.) == nullptr,
+              "non-uniform scale with a rotated operand is refused");
+    }
+
+    // --- emitted booleans are freed completely --------------------------------------
+    {
+        auto* inner = new TGeoCompositeShape(
+            "", new TGeoUnion(new TGeoBBox(5., 5., 5.), new TGeoTube(0., 2., 8.), nullptr,
+                              new TGeoTranslation(0., 0., 4.)));
+        auto* nested = new TGeoCompositeShape(
+            "", new TGeoSubtraction(inner, new TGeoBBox(1., 1., 20.), nullptr, nullptr));
+        auto* scaledNested = new TGeoScaledShape(nested, new TGeoScale(1., 2., 1.));
+        TObjArray* shapes = gGeoManager->GetListOfShapes();
+        TObjArray* matrices = gGeoManager->GetListOfMatrices();
+        const Int_t nShapes = shapes->GetEntries();
+        const Int_t nMatrices = matrices->GetEntries();
+        for (int i = 0; i < 200; ++i) {
+            SHiP::display::DeleteShapeTree(SHiP::display::CloneScaledShape(nested, 0.1));
+            SHiP::display::DeleteShapeTree(SHiP::display::CloneScaledShape(scaledNested, 0.1));
+        }
+        check(shapes->GetEntries() == nShapes,
+              "no shapes left behind (" + std::to_string(shapes->GetEntries() - nShapes) + ")");
+        check(
+            matrices->GetEntries() == nMatrices,
+            "no matrices left behind (" + std::to_string(matrices->GetEntries() - nMatrices) + ")");
     }
 
     // --- missing file is a clean error --------------------------------------------
@@ -428,8 +512,9 @@ int main() {
         bool threw = false;
         try {
             auto src = SHiP::display::MakeGeometrySource("sc_does_not_exist.gdml", quiet());
-            src->provide(
-                [](const std::string&, TGeoShape* s, const TGeoHMatrix&, int) { delete s; });
+            src->provide([](const std::string&, TGeoShape* s, const TGeoHMatrix&, int) {
+                SHiP::display::DeleteShapeTree(s);
+            });
         } catch (const std::runtime_error&) {
             threw = true;
         }

@@ -110,7 +110,7 @@ GeoInfo loadGeometry(const std::string& db) {
                 g.centres[classify(name)].push_back({t[0], t[1], t[2]});
                 g.zmax = std::max(g.zmax, t[2]);
                 g.zmin = std::min(g.zmin, t[2]);
-                delete shape;
+                SHiP::display::DeleteShapeTree(shape);
             });
     } catch (const std::exception& e) {
         std::cerr << "[make_demo_event] geometry walk failed (" << e.what()

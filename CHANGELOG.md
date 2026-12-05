@@ -15,8 +15,9 @@
   and is the only place that does. `IGeometrySource` gains `scan()` (also on
   the cache, replacing the display's separate cache-replay scan) and
   `describe()`. Types shared by all backends move to `GeometryCommon.h`, and
-  `ResolveGeometryDbPath` becomes `ResolveGeometryPath`. New
-  `test_gdml_geometry` test.
+  `ResolveGeometryDbPath` becomes `ResolveGeometryPath`. A `<scaledSolid>`
+  around a boolean is folded into a plain boolean (mirroring or unrepresentable
+  scales are skipped with a warning). New `test_gdml_geometry` test.
 - Standalone REve event display reading the official SHiP data model (RNTuple)
   and GeoModel `.db` geometry.
 - `IEventSource` / `RNTupleEventSource`: tolerant reader of the `events` ntuple
@@ -27,6 +28,9 @@
 - TOML view config; pixi build/test/lint tasks.
 
 ### Fixed
+- Emitted boolean shapes no longer leak their operands and matrices: sources
+  emit fully-owned shape trees and callers free them with `DeleteShapeTree`
+  (`~TGeoBoolNode` frees neither). Affects `.db` and GDML input alike.
 - `make_web_data` no longer drops boolean volumes (`TGeoCompositeShape`) from
   `geometry.json`: `TGeoCompositeShape::MakeBuffer3D()` returns nullptr, so they
   are now meshed with ROOT's CSG library (`RCsg`), as the REve viewer does.
