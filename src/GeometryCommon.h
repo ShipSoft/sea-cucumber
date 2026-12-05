@@ -12,9 +12,10 @@
 //
 //    * GeoLoadOptions -- what to select and how to scale it;
 //    * GeoEmit / GeoScan -- the provide() and scan() callbacks;
-//    * CompileNamePattern -- regex-or-glob volume-name matching;
+//    * CompileNamePattern(s) / MatchesAnyPattern -- regex-or-glob name matching;
 //    * ResolveGeometryPath -- the aegir file-lookup convention;
-//    * WorldZExtent -- a placed shape's world z span, for scans.
+//    * WorldZExtent -- a placed shape's world z span, for scans;
+//    * DeleteShapeTree -- frees an emitted shape, booleans included.
 //
 //  Nothing here depends on GeoModel. The only ROOT types are forward-declared.
 // =============================================================================
@@ -79,12 +80,12 @@ struct GeoLoadOptions {
     double length_scale = 1.0;
 };
 
-// Callback signature.  `shape` is a freshly-allocated TGeoShape dimensioned
-// in cm; OWNERSHIP IS TRANSFERRED to the callback (e.g. hand it straight to
-// REveGeoShape::SetShape, which takes ownership).  `global` is the volume's
-// transform in the cm world frame.  `name` is the GeoModel logical-volume
-// name with a copy index suffix appended for uniqueness.  `depth` is the
-// tree depth (world = 0).
+// Callback signature.  `shape` is a freshly-allocated TGeoShape tree with
+// lengths in mm * length_scale; OWNERSHIP IS TRANSFERRED to the callback, which
+// frees it with DeleteShapeTree (plain `delete` leaks a boolean's operands).
+// `global` is the volume's transform in the same units.  `name` is the
+// logical-volume name with a copy index suffix appended for uniqueness.
+// `depth` is the tree depth (the world's children are at 0).
 using GeoEmit = std::function<void(const std::string& name, TGeoShape* shape,
                                    const TGeoHMatrix& global, int depth)>;
 
@@ -102,6 +103,12 @@ using GeoScan = std::function<void(const std::string& name, double z_mm, double 
 // styles work and neither surprises the user.
 std::regex CompileNamePattern(const std::string& pattern, bool icase = true);
 
+// Compile every pattern in @p patterns with CompileNamePattern.
+std::vector<std::regex> CompileNamePatterns(const std::vector<std::string>& patterns, bool icase);
+
+// True if @p name matches (regex_search) at least one of @p patterns.
+bool MatchesAnyPattern(const std::string& name, const std::vector<std::regex>& patterns);
+
 // Resolve a geometry file (.db, .gdml, ...) the aegir way: absolute -> as-is;
 // else CWD; else $SHIPGEOMETRY_ROOT/share/geometry/<file>. Returns @p file
 // unchanged if nothing matched, so the caller's open emits the not-found error.
@@ -113,6 +120,15 @@ std::string ResolveGeometryPath(const std::string& file);
 // so a tilted box reports its true z span. Returns false if the shape has no
 // usable box (null, run-time or not a TGeoBBox).
 bool WorldZExtent(const TGeoShape* shape, const TGeoHMatrix& toWorld, double& zc, double& dz);
+
+// Free a shape handed to a GeoEmit callback, and everything under it.
+//
+// `delete shape` is not enough for booleans: ~TGeoCompositeShape deletes its
+// TGeoBoolNode, but ~TGeoBoolNode leaves the operand shapes and matrices
+// alone, and ~TGeoScaledShape leaves its inner shape and TGeoScale alone. Every
+// source emits shapes whose whole tree is newly allocated for that emit, so this
+// frees all of it (never gGeoIdentity), unregistering matrices quietly first.
+void DeleteShapeTree(TGeoShape* shape);
 
 }  // namespace SHiP::display
 

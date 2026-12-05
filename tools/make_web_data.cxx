@@ -229,7 +229,7 @@ int main(int argc, char* argv[]) {
             } else {
                 ++nSkipped;
             }
-            delete shape;  // emit contract transfers ownership to us here
+            SHiP::display::DeleteShapeTree(shape);  // the emitted tree is ours to free
         });
     } catch (const std::exception& e) {
         std::cerr << "error: geometry walk failed: " << e.what() << "\n";

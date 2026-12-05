@@ -128,12 +128,22 @@ int main() {
               "nested boolean extent (top trimmed to z=110)");
     }
 
-    // --- boolean inside a scale wrapper (e.g. GDML scaledSolid of a union) ---------
+    // --- a scale wrapper AROUND a boolean is not meshed --------------------------
+    // The sources never emit one (they fold a <scaledSolid> into the boolean;
+    // see test_gdml_geometry), and its TBuffer3D would be null.
     {
         auto* sc = new TGeoScaledShape(makeUnion(), new TGeoScale(2., 2., 2.));
-        check(SHiP::display::TessellateShape(sc, v, t), "scaled boolean tessellates");
-        check(extentIs(extentOf(v, t), -100, 100, -100, 100, -100, 260),
-              "scaled boolean extent is doubled");
+        check(!SHiP::display::TessellateShape(sc, v, t) && v.empty() && t.empty(),
+              "scale wrapper around a boolean -> no mesh");
+    }
+
+    // --- a mirrored operand is refused rather than meshed inside out --------------
+    {
+        auto* a = new TGeoBBox(50., 50., 50.);
+        auto* b = new TGeoScaledShape(new TGeoBBox(10., 10., 10.), new TGeoScale(-1., 1., 1.));
+        auto* u = new TGeoCompositeShape("", new TGeoUnion(a, b, nullptr, nullptr));
+        check(!SHiP::display::TessellateShape(u, v, t),
+              "boolean with a mirrored operand -> no mesh");
     }
 
     // --- empty results are reported, not emitted -----------------------------------

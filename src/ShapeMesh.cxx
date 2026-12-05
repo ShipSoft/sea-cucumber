@@ -102,13 +102,25 @@ bool meshFromBuffer(const TGeoShape* shape, LocalMesh& mesh) {
 
 // Booleans. TGeoCompositeShape::MakeBuffer3D() returns nullptr -- a boolean
 // only becomes triangles after a mesh-level CSG step -- so without this every
-// composite volume was silently dropped from geometry.json (the REve display
-// was unaffected because it runs this same step). This mirrors REve's own
-// MakeGeoMesh (REveGeoPolyShape.cxx): mesh each leaf, place it with the
+// composite volume was silently dropped from geometry.json. This mirrors
+// ROOT's REve MakeGeoMesh (REveGeoPolyShape.cxx): mesh each leaf, place it with the
 // accumulated operand matrix, and combine with ROOT's RootCsg (libRCsg).
 // Everything is done in the composite's LOCAL frame; the volume placement is
 // applied afterwards, like any other shape, which keeps the CSG arithmetic at
 // the shape's own scale.
+// True if placing @p shape with @p m reverses handedness: a reflecting
+// placement, or a scale wrapper with a negative scale (but not both).
+bool mirrored(const TGeoHMatrix& m, const TGeoShape* shape) {
+    const Double_t* r = m.GetRotationMatrix();  // row-major 3x3
+    double det = r[0] * (r[4] * r[8] - r[5] * r[7]) - r[1] * (r[3] * r[8] - r[5] * r[6]) +
+                 r[2] * (r[3] * r[7] - r[4] * r[6]);
+    if (const auto* sc = dynamic_cast<const TGeoScaledShape*>(shape)) {
+        const Double_t* k = sc->GetScale()->GetScale();
+        det *= k[0] * k[1] * k[2];
+    }
+    return det < 0;
+}
+
 std::unique_ptr<RootCsg::TBaseMesh> csgMesh(const TGeoHMatrix& m, const TGeoShape* shape) {
     if (const auto* comp = dynamic_cast<const TGeoCompositeShape*>(shape)) {
         const TGeoBoolNode* node = comp->GetBoolNode();
@@ -135,21 +147,12 @@ std::unique_ptr<RootCsg::TBaseMesh> csgMesh(const TGeoHMatrix& m, const TGeoShap
         }
         return std::unique_ptr<RootCsg::TBaseMesh>(out);
     }
-    // A scale wrapper around a boolean (e.g. a GDML <scaledSolid> of a union):
-    // its own buffer would come from the boolean, i.e. be null, so fold the
-    // scale into the placement and recurse.
-    if (const auto* sc = dynamic_cast<const TGeoScaledShape*>(shape)) {
-        if (dynamic_cast<const TGeoCompositeShape*>(sc->GetShape())) {
-            const Double_t* k = sc->GetScale()->GetScale();
-            const Double_t diag[9] = {k[0], 0, 0, 0, k[1], 0, 0, 0, k[2]};
-            TGeoHMatrix s;
-            s.SetRotation(diag);  // a linear map; LocalToMaster applies it as-is
-            TGeoHMatrix ms(m);
-            ms.Multiply(&s);
-            return csgMesh(ms, sc->GetShape());
-        }
-    }
-    // Leaf: its own buffer, moved into the composite's frame.
+    // Leaf: its own buffer, moved into the composite's frame. A mirrored leaf
+    // (reflecting placement or negative scale) would come out inside out --
+    // vertices mirrored, polygon winding not -- and RootCsg would get the
+    // boolean wrong, so refuse it rather than draw the wrong solid. (The
+    // sources fold a <scaledSolid> into the boolean and reject mirrored ones.)
+    if (mirrored(m, shape)) return nullptr;
     std::unique_ptr<TBuffer3D> b(shape->MakeBuffer3D());
     if (!b || b->NbPnts() == 0 || b->NbPols() == 0) return nullptr;
     Double_t* v = b->fPnts;
@@ -161,9 +164,7 @@ std::unique_ptr<RootCsg::TBaseMesh> csgMesh(const TGeoHMatrix& m, const TGeoShap
 }
 
 bool needsCsg(const TGeoShape* shape) {
-    if (dynamic_cast<const TGeoCompositeShape*>(shape)) return true;
-    const auto* sc = dynamic_cast<const TGeoScaledShape*>(shape);
-    return sc && dynamic_cast<const TGeoCompositeShape*>(sc->GetShape());
+    return dynamic_cast<const TGeoCompositeShape*>(shape) != nullptr;
 }
 
 bool meshFromCsg(const TGeoShape* shape, LocalMesh& mesh) {

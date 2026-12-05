@@ -48,6 +48,8 @@
 #include <TGeoVolume.h>
 #include <TGeoXtru.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <iostream>
@@ -78,46 +80,118 @@ TGeoHMatrix scaledTranslation(const TGeoMatrix* m, double f) {
     return out;
 }
 
-void warnUnsupportedOnce(const TGeoShape* s) {
+void warnOnce(const std::string& what) {
     static std::set<std::string> warned;
-    const std::string type = s ? s->ClassName() : "<null>";
-    if (warned.insert(type).second) {
-        std::cerr << "[GdmlGeometrySource] cannot draw TGeo shape '" << type
-                  << "' -- volumes using it are skipped (add a case in CloneScaledShape())\n";
+    if (warned.insert(what).second) {
+        std::cerr << "[GdmlGeometrySource] " << what << " -- volumes using it are skipped\n";
     }
 }
 
-// Rebuild a boolean with both operands (and their placements) scaled.
-TGeoShape* cloneComposite(const TGeoCompositeShape* c, double f) {
+void warnUnsupportedOnce(const TGeoShape* s) {
+    warnOnce(std::string("cannot draw TGeo shape '") + (s ? s->ClassName() : "<null>") +
+             "' (add a case in CloneScaledShape())");
+}
+
+using Diag = std::array<double, 3>;  // a diagonal scale, one factor per axis
+
+bool isUniform(const Diag& k) {
+    const double tol = 1e-12 * std::max({std::abs(k[0]), std::abs(k[1]), std::abs(k[2])});
+    return std::abs(k[0] - k[1]) <= tol && std::abs(k[0] - k[2]) <= tol;
+}
+
+bool mirrors(const Diag& k) { return k[0] * k[1] * k[2] < 0; }
+
+TGeoShape* cloneDiag(const TGeoShape* s, const Diag& k);
+
+// The scale an operand placed with rotation @p R (row-major) sees when its
+// boolean is scaled by diag(@p k): S (R p + t) = R (R^T S R) p + S t. That is a
+// TGeoScale on the operand only if R^T S R is diagonal -- always for a uniform
+// scale, and for any scale when R just permutes / flips the axes.
+bool scaleInOperandFrame(const Double_t* R, const Diag& k, Diag& out) {
+    const double tol = 1e-9 * std::max({std::abs(k[0]), std::abs(k[1]), std::abs(k[2])});
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            double a = 0.0;
+            for (int l = 0; l < 3; ++l) a += R[3 * l + i] * k[l] * R[3 * l + j];
+            if (i == j) {
+                out[i] = a;
+            } else if (std::abs(a) > tol) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// One boolean operand scaled by diag(@p k): a new shape and a new placement.
+bool cloneOperand(const TGeoShape* shape, const TGeoMatrix* m, const Diag& k, TGeoShape*& outShape,
+                  TGeoHMatrix*& outMatrix) {
+    TGeoHMatrix placed = m ? TGeoHMatrix(*m) : TGeoHMatrix();
+    Diag kop{};
+    if (!scaleInOperandFrame(placed.GetRotationMatrix(), k, kop)) {
+        warnOnce("<scaledSolid> with a non-uniform scale around a boolean with a rotated operand");
+        return false;
+    }
+    outShape = cloneDiag(shape, kop);
+    if (!outShape) return false;
+    if (const auto* sc = dynamic_cast<const TGeoScaledShape*>(outShape)) {
+        // A mirrored operand meshes inside out and breaks the CSG step.
+        const Double_t* q = sc->GetScale()->GetScale();
+        if (mirrors({q[0], q[1], q[2]})) {
+            warnOnce("boolean with a mirrored (negative-scale) operand");
+            DeleteShapeTree(outShape);
+            outShape = nullptr;
+            return false;
+        }
+    }
+    const Double_t* t = placed.GetTranslation();
+    const Double_t st[3] = {t[0] * k[0], t[1] * k[1], t[2] * k[2]};
+    placed.SetTranslation(st);
+    outMatrix = new TGeoHMatrix(placed);
+    return true;
+}
+
+// Rebuild a boolean scaled by diag(@p k): scaled operands, scaled placements,
+// and a bare TGeoCompositeShape on top -- never a scale wrapper around a
+// boolean, which nothing downstream can mesh. Every node is new, so the result
+// is freed with DeleteShapeTree.
+TGeoShape* cloneComposite(const TGeoCompositeShape* c, const Diag& k) {
     const TGeoBoolNode* node = c->GetBoolNode();
     if (!node) return nullptr;
-    TGeoShape* left = CloneScaledShape(node->GetLeftShape(), f);
-    TGeoShape* right = CloneScaledShape(node->GetRightShape(), f);
-    if (!left || !right) {
-        delete left;
-        delete right;
+    if (mirrors(k)) {
+        // Mirroring every operand would turn them inside out for the CSG step.
+        warnOnce("<scaledSolid> with a negative scale around a boolean");
         return nullptr;
     }
-    auto* lm = new TGeoHMatrix(scaledTranslation(node->GetLeftMatrix(), f));
-    auto* rm = new TGeoHMatrix(scaledTranslation(node->GetRightMatrix(), f));
-    lm->RegisterYourself();
-    rm->RegisterYourself();
+    TGeoShape* left = nullptr;
+    TGeoShape* right = nullptr;
+    TGeoHMatrix* lm = nullptr;
+    TGeoHMatrix* rm = nullptr;
+    const bool ok = cloneOperand(node->GetLeftShape(), node->GetLeftMatrix(), k, left, lm) &&
+                    cloneOperand(node->GetRightShape(), node->GetRightMatrix(), k, right, rm);
 
     TGeoBoolNode* out = nullptr;
-    switch (node->GetBooleanOperator()) {
-        case TGeoBoolNode::kGeoUnion:
-            out = new TGeoUnion(left, right, lm, rm);
-            break;
-        case TGeoBoolNode::kGeoIntersection:
-            out = new TGeoIntersection(left, right, lm, rm);
-            break;
-        case TGeoBoolNode::kGeoSubtraction:
-            out = new TGeoSubtraction(left, right, lm, rm);
-            break;
-        default:
-            delete left;
-            delete right;
-            return nullptr;
+    if (ok) {
+        switch (node->GetBooleanOperator()) {
+            case TGeoBoolNode::kGeoUnion:
+                out = new TGeoUnion(left, right, lm, rm);
+                break;
+            case TGeoBoolNode::kGeoIntersection:
+                out = new TGeoIntersection(left, right, lm, rm);
+                break;
+            case TGeoBoolNode::kGeoSubtraction:
+                out = new TGeoSubtraction(left, right, lm, rm);
+                break;
+            default:
+                break;
+        }
+    }
+    if (!out) {
+        DeleteShapeTree(left);
+        DeleteShapeTree(right);
+        delete lm;
+        delete rm;
+        return nullptr;
     }
     return new TGeoCompositeShape("", out);
 }
@@ -159,22 +233,14 @@ void ensureAssemblyBBox(const TGeoVolume* v) {
     if (v && v->IsAssembly() && v->GetShape()) v->GetShape()->ComputeBBox();
 }
 
-bool matchesAny(const std::string& name, const std::vector<std::regex>& pats) {
-    for (const auto& p : pats) {
-        if (std::regex_search(name, p)) return true;
-    }
-    return false;
-}
-
-std::vector<std::regex> compilePatterns(const std::vector<std::string>& pats, bool icase) {
-    std::vector<std::regex> out;
-    out.reserve(pats.size());
-    for (const auto& s : pats) out.emplace_back(CompileNamePattern(s, icase));
-    return out;
-}
-
 // -----------------------------------------------------------------------------
-//  Emitting walk -- mirrors GeoModelLoader.cxx's walk() rule for rule.
+//  Emitting walk -- the same options as GeoModelLoader.cxx's walk(), with
+//  deliberate differences; keep them when changing either side:
+//    * an include match on an <assembly> is handed down to its contents
+//      (GeoModel has no assemblies);
+//    * opt.icase is honoured here; the GeoModel walk always matches case-
+//      sensitively (only its scan uses icase);
+//    * assemblies don't count as a depth level (see the header).
 // -----------------------------------------------------------------------------
 struct WalkState {
     const std::vector<std::regex>& include;
@@ -237,8 +303,8 @@ void walk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth, bo
             inZ = (zOrigin >= st.opt.z_window_min && zOrigin <= st.opt.z_window_max);
         }
 
-        const bool incl = inherited || st.include.empty() || matchesAny(name, st.include);
-        const bool excl = !st.exclude.empty() && matchesAny(name, st.exclude);
+        const bool incl = inherited || st.include.empty() || MatchesAnyPattern(name, st.include);
+        const bool excl = !st.exclude.empty() && MatchesAnyPattern(name, st.exclude);
         if (excl) continue;  // prune: neither emit nor descend into the subtree
 
         if (assembly) {
@@ -265,7 +331,10 @@ void walk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth, bo
 }
 
 // -----------------------------------------------------------------------------
-//  Shape-free scan -- mirrors GeoModelLoader.cxx's scanWalk().
+//  Shape-free scan -- GeoModelLoader.cxx's scanWalk(), except that a volume's
+//  z is the centre of its bounding box rather than its origin (so [z-dz, z+dz]
+//  is the true span, also for assemblies and off-centre booleans), and that
+//  assemblies don't count as a depth level.
 // -----------------------------------------------------------------------------
 void scanWalk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth,
               const GeoLoadOptions& opt, const std::vector<std::regex>& include,
@@ -284,8 +353,8 @@ void scanWalk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth
         const std::string name = child->GetName();
         ++visited;
 
-        if (!exclude.empty() && matchesAny(name, exclude)) continue;  // prune subtree
-        const bool matched = include.empty() || matchesAny(name, include);
+        if (!exclude.empty() && MatchesAnyPattern(name, exclude)) continue;  // prune subtree
+        const bool matched = include.empty() || MatchesAnyPattern(name, include);
         if (matched) {
             ensureAssemblyBBox(child);
             // Report the box centre (not the volume origin) so [z-dz, z+dz]
@@ -308,7 +377,10 @@ void scanWalk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth
 //  Parsed-world cache
 // -----------------------------------------------------------------------------
 struct GdmlHolder {
-    TGeoManager* manager = nullptr;  // owns the volumes/shapes; never deleted
+    // Owns the parsed volumes and shapes. Never read and never deleted: it is
+    // kept here only so the world stays reachable (e.g. from a debugger) for
+    // the process lifetime that the cache promises.
+    TGeoManager* manager = nullptr;
     GdmlWorld world;
 };
 
@@ -317,13 +389,10 @@ std::map<std::string, GdmlHolder>& gdmlCache() {
     return cache;
 }
 
-}  // namespace
-
-// =============================================================================
-//  Public entry points
-// =============================================================================
-
-TGeoShape* CloneScaledShape(const TGeoShape* s, double f) {
+// Exact copy of a plain (non-boolean, non-scaled) shape with every length times
+// @p f. Shapes without a dedicated case are copied with Clone() and wrapped in
+// a uniform scale.
+TGeoShape* cloneUniform(const TGeoShape* s, double f) {
     if (!s) return nullptr;
     const std::type_info& t = typeid(*s);  // exact type: subclasses need their own case
 
@@ -434,38 +503,47 @@ TGeoShape* CloneScaledShape(const TGeoShape* s, double f) {
     }
     if (t == typeid(TGeoXtru)) {
         if (TGeoShape* out = cloneXtru(static_cast<const TGeoXtru*>(s), f)) return out;
-        // fall through to the generic wrapper
-    }
-    if (t == typeid(TGeoCompositeShape)) {
-        return cloneComposite(static_cast<const TGeoCompositeShape*>(s), f);
-    }
-    if (t == typeid(TGeoScaledShape)) {
-        // GDML ellipsoids, elliptical cones and <scaledSolid>s. Uniform scaling
-        // commutes with the diagonal scale, so fold f into it and keep
-        // referencing the original inner shape.
-        const auto* x = static_cast<const TGeoScaledShape*>(s);
-        TGeoShape* inner = x->GetShape();
-        const Double_t* k = x->GetScale()->GetScale();
-        if (inner && typeid(*inner) == typeid(TGeoCompositeShape)) {
-            // A composite can't be meshed through a scale wrapper's buffer, so
-            // rebuild it at the new size and wrap that (the rebuilt inner shape
-            // is not owned by the wrapper and lives for the process lifetime).
-            TGeoShape* in2 = CloneScaledShape(inner, f);
-            if (!in2) return nullptr;
-            return new TGeoScaledShape(in2, new TGeoScale(k[0], k[1], k[2]));
-        }
-        if (!inner) return nullptr;
-        return new TGeoScaledShape(inner, new TGeoScale(k[0] * f, k[1] * f, k[2] * f));
-    }
-    if (t == typeid(TGeoHalfSpace) || t == typeid(TGeoShapeAssembly)) {
-        return nullptr;  // infinite / no solid of its own: nothing to draw
+        // fall through to the generic copy
     }
 
     // Anything else (tessellated solids, twisted shapes added in newer ROOT,
-    // ...): wrap the ORIGINAL in a uniform scale. The wrapper does not own it;
-    // the cached GDML world keeps it alive.
-    return new TGeoScaledShape(const_cast<TGeoShape*>(s), new TGeoScale(f, f, f));
+    // ...): an independent copy (TObject::Clone streams it), in a uniform
+    // scale. Copied rather than referenced so the emitted tree owns every node.
+    auto* copy = static_cast<TGeoShape*>(s->Clone());
+    if (!copy || f == 1.0) return copy;
+    return new TGeoScaledShape(copy, new TGeoScale(f, f, f));
 }
+
+// Deep copy of @p s scaled by diag(@p k). Booleans come back as bare
+// TGeoCompositeShapes (see cloneComposite); scale wrappers are folded into the
+// scale; everything else is an exact copy, wrapped in a TGeoScale only when the
+// scale is non-uniform or mirrors.
+TGeoShape* cloneDiag(const TGeoShape* s, const Diag& k) {
+    if (!s) return nullptr;
+    if (const auto* c = dynamic_cast<const TGeoCompositeShape*>(s)) return cloneComposite(c, k);
+    if (const auto* sc = dynamic_cast<const TGeoScaledShape*>(s)) {
+        // GDML ellipsoids, elliptical cones and <scaledSolid>s. Diagonal scales
+        // commute, so fold this one into k and copy the inner shape.
+        const Double_t* q = sc->GetScale()->GetScale();
+        return cloneDiag(sc->GetShape(), {k[0] * q[0], k[1] * q[1], k[2] * q[2]});
+    }
+    const std::type_info& t = typeid(*s);
+    if (t == typeid(TGeoHalfSpace) || t == typeid(TGeoShapeAssembly)) {
+        return nullptr;  // infinite / no solid of its own: nothing to draw
+    }
+    if (isUniform(k) && k[0] > 0) return cloneUniform(s, k[0]);
+    TGeoShape* base = cloneUniform(s, 1.0);
+    if (!base) return nullptr;
+    return new TGeoScaledShape(base, new TGeoScale(k[0], k[1], k[2]));
+}
+
+}  // namespace
+
+// =============================================================================
+//  Public entry points
+// =============================================================================
+
+TGeoShape* CloneScaledShape(const TGeoShape* s, double f) { return cloneDiag(s, {f, f, f}); }
 
 GdmlWorld GetCachedGdmlWorld(const std::string& gdml_path) {
     auto& cache = gdmlCache();
@@ -477,10 +555,17 @@ GdmlWorld GetCachedGdmlWorld(const std::string& gdml_path) {
     // it back on every exit, exceptions included. It is declared BEFORE the
     // manager so it runs AFTER the manager is deleted on failure: TGeoManager's
     // destructor resets gGeoManager itself.
+    // gGeoIdentity is saved too: the TGeoManager constructor replaces it and a
+    // failed load's destructor nulls it, which would break any later TGeoBoolNode
+    // built with null matrices.
     struct RestoreGeoManager {
-        TGeoManager* saved;
-        ~RestoreGeoManager() { gGeoManager = saved; }
-    } restore{gGeoManager};
+        TGeoManager* savedManager;
+        TGeoIdentity* savedIdentity;
+        ~RestoreGeoManager() {
+            gGeoManager = savedManager;
+            gGeoIdentity = savedIdentity;
+        }
+    } restore{gGeoManager, gGeoIdentity};
     gGeoManager = nullptr;
 
     std::unique_ptr<TGeoManager> manager(new TGeoManager("sea_cucumber_gdml", gdml_path.c_str()));
@@ -493,7 +578,9 @@ GdmlWorld GetCachedGdmlWorld(const std::string& gdml_path) {
     GdmlWorld out;
     if (world) {
         manager->SetTopVolume(world);
-        manager->CloseGeometry();  // fixes run-time shapes, finalises assemblies
+        // "nv": no voxels -- nothing here navigates. CheckGeometry() still runs,
+        // fixing run-time shapes and computing assembly boxes.
+        manager->CloseGeometry("nv");
         out.world = world;
         // TGDMLParse converts every length into the process-wide default unit.
         out.mm_per_unit = (TGeoManager::GetDefaultUnits() == TGeoManager::kG4Units) ? 1.0 : 10.0;
@@ -506,8 +593,8 @@ GdmlWorld GetCachedGdmlWorld(const std::string& gdml_path) {
 std::size_t WalkGdmlWorld(const GdmlWorld& world, const GeoLoadOptions& opt, const GeoEmit& emit) {
     if (!world.world) throw std::runtime_error("GdmlGeometrySource: null world volume");
 
-    const auto incl = compilePatterns(opt.include, opt.icase);
-    const auto excl = compilePatterns(opt.exclude, opt.icase);
+    const auto incl = CompileNamePatterns(opt.include, opt.icase);
+    const auto excl = CompileNamePatterns(opt.exclude, opt.icase);
     WalkState st{incl, excl, opt, emit, world.mm_per_unit, world.mm_per_unit * opt.length_scale};
 
     walk(world.world, TGeoHMatrix(), 0, false, st);
@@ -539,8 +626,8 @@ std::size_t ScanGdml(const std::string& gdml_path, const GeoLoadOptions& opt, co
     if (!w.world) {
         throw std::runtime_error("GdmlGeometrySource: cannot open/parse GDML '" + gdml_path + "'");
     }
-    const auto incl = compilePatterns(opt.include, opt.icase);
-    const auto excl = compilePatterns(opt.exclude, opt.icase);
+    const auto incl = CompileNamePatterns(opt.include, opt.icase);
+    const auto excl = CompileNamePatterns(opt.exclude, opt.icase);
     std::size_t visited = 0;
     scanWalk(w.world, TGeoHMatrix(), 0, opt, incl, excl, scan, w.mm_per_unit, visited);
     return visited;
