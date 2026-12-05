@@ -259,16 +259,15 @@ TGeoShape* makeBoolean(const char* kind, const GeoShape* opA, const GeoShape* op
     TGeoShape* a = convertShape(opA, sA);
     TGeoShape* b = convertShape(opB, sB);
     if (!a || !b) {
-        delete a;
-        delete b;
+        DeleteShapeTree(a);
+        DeleteShapeTree(b);
         return nullptr;
     }
 
-    // TGeoBoolNode takes ownership of the shapes and (registered) matrices.
+    // The composite does NOT own its operands or matrices (~TGeoBoolNode frees
+    // neither); the emitted tree is freed as a whole with DeleteShapeTree.
     auto* mA = new TGeoHMatrix(sA);
     auto* mB = new TGeoHMatrix(sB);
-    mA->RegisterYourself();
-    mB->RegisterYourself();
 
     TGeoBoolNode* node = nullptr;
     const std::string k = kind;
@@ -392,12 +391,6 @@ struct WalkState {
     bool capped = false;
 };
 
-bool matchesAny(const std::string& name, const std::vector<std::regex>& pats) {
-    for (const auto& p : pats)
-        if (std::regex_search(name, p)) return true;
-    return false;
-}
-
 void walk(const GeoVPhysVol* vol, const GeoTrf::Transform3D& parentToWorld, int depth,
           WalkState& st) {
     if (!vol || st.capped) return;
@@ -445,8 +438,8 @@ void walk(const GeoVPhysVol* vol, const GeoTrf::Transform3D& parentToWorld, int 
             inZ = (zc >= st.opt.z_window_min && zc <= st.opt.z_window_max);
         }
 
-        const bool incl = st.include.empty() || matchesAny(name, st.include);
-        const bool excl = !st.exclude.empty() && matchesAny(name, st.exclude);
+        const bool incl = st.include.empty() || MatchesAnyPattern(name, st.include);
+        const bool excl = !st.exclude.empty() && MatchesAnyPattern(name, st.exclude);
 
         if (excl) continue;  // prune: neither emit nor descend into the subtree
 
@@ -468,16 +461,6 @@ void walk(const GeoVPhysVol* vol, const GeoTrf::Transform3D& parentToWorld, int 
     }
 }
 
-std::vector<std::regex> compile(const std::vector<std::string>& pats, bool icase = false) {
-    std::vector<std::regex> out;
-    out.reserve(pats.size());
-    const auto flags =
-        icase ? (std::regex::ECMAScript | std::regex::icase) : std::regex::ECMAScript;
-    (void)flags;
-    for (const auto& s : pats) out.emplace_back(CompileNamePattern(s, icase));
-    return out;
-}
-
 }  // namespace
 
 // =============================================================================
@@ -489,8 +472,10 @@ std::size_t WalkGeoModelWorld(const GeoVPhysVol* world, const GeoLoadOptions& op
 
     gLenScale = opt.length_scale;  // mm -> scene for this walk
 
-    const auto incl = compile(opt.include);
-    const auto excl = compile(opt.exclude);
+    // Case-sensitive on purpose: this walk has always ignored opt.icase (only
+    // the scan below honours it). The GDML walk does honour it.
+    const auto incl = CompileNamePatterns(opt.include, false);
+    const auto excl = CompileNamePatterns(opt.exclude, false);
     WalkState st{incl, excl, opt, emit};
 
     walk(world, GeoTrf::Transform3D::Identity(), 0, st);
@@ -546,8 +531,8 @@ void scanWalk(const GeoVPhysVol* vol, const GeoTrf::Transform3D& parentToWorld, 
         const std::string name = lv ? lv->getName() : std::string("<noLV>");
         ++visited;
 
-        if (!exclude.empty() && matchesAny(name, exclude)) continue;  // prune subtree
-        const bool matched = include.empty() || matchesAny(name, include);
+        if (!exclude.empty() && MatchesAnyPattern(name, exclude)) continue;  // prune subtree
+        const bool matched = include.empty() || MatchesAnyPattern(name, include);
         if (matched) {
             const GeoLogVol* clv = child->getLogVol();
             const double dz = clv ? zHalfExtentWorld(clv->getShape(), childToWorld) : -1.0;
@@ -568,8 +553,8 @@ std::size_t ScanGeoModelDB(const std::string& db_path, const GeoLoadOptions& opt
     if (!world) {
         throw std::runtime_error("GeoModelLoader: cannot open/build .db '" + db_path + "'");
     }
-    const auto incl = compile(opt.include, opt.icase);
-    const auto excl = compile(opt.exclude, opt.icase);
+    const auto incl = CompileNamePatterns(opt.include, opt.icase);
+    const auto excl = CompileNamePatterns(opt.exclude, opt.icase);
     std::size_t visited = 0;
     scanWalk(world, GeoTrf::Transform3D::Identity(), 0, opt, incl, excl, scan, visited);
     return visited;

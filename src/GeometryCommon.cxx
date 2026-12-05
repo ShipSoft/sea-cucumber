@@ -7,8 +7,13 @@
 #include "GeometryCommon.h"
 
 #include <TGeoBBox.h>
+#include <TGeoBoolNode.h>
+#include <TGeoCompositeShape.h>
+#include <TGeoManager.h>
 #include <TGeoMatrix.h>
+#include <TGeoScaledShape.h>
 #include <TGeoShape.h>
+#include <TObjArray.h>
 
 #include <cmath>
 #include <cstdlib>  // std::getenv
@@ -63,6 +68,20 @@ std::regex CompileNamePattern(const std::string& pattern, bool icase) {
     }
 }
 
+std::vector<std::regex> CompileNamePatterns(const std::vector<std::string>& patterns, bool icase) {
+    std::vector<std::regex> out;
+    out.reserve(patterns.size());
+    for (const auto& s : patterns) out.emplace_back(CompileNamePattern(s, icase));
+    return out;
+}
+
+bool MatchesAnyPattern(const std::string& name, const std::vector<std::regex>& patterns) {
+    for (const auto& p : patterns) {
+        if (std::regex_search(name, p)) return true;
+    }
+    return false;
+}
+
 std::string ResolveGeometryPath(const std::string& file) {
     namespace fs = std::filesystem;
     if (!file.empty() && file.front() == '/') return file;  // absolute
@@ -93,6 +112,49 @@ bool WorldZExtent(const TGeoShape* shape, const TGeoHMatrix& toWorld, double& zc
     zc = w[2];
     dz = std::abs(R[6]) * dx + std::abs(R[7]) * dy + std::abs(R[8]) * dzl;
     return true;
+}
+
+namespace {
+void deleteMatrix(TGeoMatrix* m) {
+    if (!m || m == gGeoIdentity) return;
+    if (m->IsRegistered() && gGeoManager) {
+        // ~TGeoMatrix would do this too, but with a warning for every matrix.
+        gGeoManager->GetListOfMatrices()->Remove(m);
+        m->ResetBit(TGeoMatrix::kGeoRegistered);
+    }
+    delete m;
+}
+}  // namespace
+
+void DeleteShapeTree(TGeoShape* shape) {
+    if (!shape) return;
+    if (auto* c = dynamic_cast<TGeoCompositeShape*>(shape)) {
+        TGeoShape* left = nullptr;
+        TGeoShape* right = nullptr;
+        TGeoMatrix* lm = nullptr;
+        TGeoMatrix* rm = nullptr;
+        if (TGeoBoolNode* node = c->GetBoolNode()) {
+            left = node->GetLeftShape();
+            right = node->GetRightShape();
+            lm = node->GetLeftMatrix();
+            rm = node->GetRightMatrix();
+        }
+        delete c;  // deletes the TGeoBoolNode, and nothing below it
+        DeleteShapeTree(left);
+        if (right != left) DeleteShapeTree(right);
+        deleteMatrix(lm);
+        if (rm != lm) deleteMatrix(rm);
+        return;
+    }
+    if (auto* sc = dynamic_cast<TGeoScaledShape*>(shape)) {
+        TGeoShape* inner = sc->GetShape();
+        TGeoScale* scale = sc->GetScale();
+        delete sc;  // ~TGeoScaledShape frees neither
+        DeleteShapeTree(inner);
+        deleteMatrix(scale);
+        return;
+    }
+    delete shape;
 }
 
 }  // namespace SHiP::display

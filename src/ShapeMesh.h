@@ -7,11 +7,12 @@
 //  ShapeMesh.h -- TGeoShape -> triangle mesh, for display files (geometry.json).
 //
 //  Plain shapes (boxes, tubes, pcons, xtrus, scaled shapes, ...) are meshed
-//  from their own TBuffer3D. Booleans (TGeoCompositeShape, also when wrapped in
-//  a TGeoScaledShape) have no buffer of their own -- MakeBuffer3D() returns
-//  nullptr -- so they are meshed with ROOT's CSG library (RootCsg, libRCsg),
-//  mirroring REve's MakeGeoMesh in REveGeoPolyShape.cxx. That is why the REve
-//  display always drew booleans while the web producer used to drop them.
+//  from their own TBuffer3D. Booleans (TGeoCompositeShape) have no buffer of
+//  their own -- MakeBuffer3D() returns nullptr -- so they are meshed with
+//  ROOT's CSG library (RootCsg, libRCsg), mirroring ROOT's REve MakeGeoMesh in
+//  REveGeoPolyShape.cxx. A scale wrapper AROUND a boolean is not supported
+//  (the sources never emit one: they fold the scale into the boolean), and
+//  neither is a mirrored operand, which would mesh inside out.
 // =============================================================================
 
 #include <vector>

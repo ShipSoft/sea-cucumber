@@ -16,7 +16,8 @@
 //    * include / exclude regexes (or globs), icase, max_depth, stop_at_match,
 //      max_shapes, the z window with whole-subtree pruning, length_scale;
 //    * emitted names are "<logical volume name>#<daughter index>";
-//    * emitted shapes are NEW TGeoShapes owned by the callback;
+//    * emitted shapes are NEW TGeoShape trees owned by the callback (free
+//      them with DeleteShapeTree);
 //    * lengths are emitted in mm * length_scale, GeoModel-world-style.
 //
 //  Units: TGeo stores lengths in cm (ROOT units) unless the process switched to
@@ -99,11 +100,18 @@ std::size_t LoadGdml(const std::string& gdml_path, const GeoLoadOptions& opt, co
 std::size_t ScanGdml(const std::string& gdml_path, const GeoLoadOptions& opt, const GeoScan& scan);
 
 /// Deep-copy @p shape with every length multiplied by @p factor (angles and
-/// dimensionless parameters unchanged). Booleans are rebuilt recursively with
-/// scaled operand placements. Shapes without a dedicated case are wrapped in a
-/// TGeoScaledShape that REFERENCES (does not own) the original, which must
-/// therefore outlive the copy -- true for shapes of a cached GDML world.
-/// Returns nullptr for shapes that can't be drawn (e.g. TGeoHalfSpace).
+/// dimensionless parameters unchanged). Every node of the result is newly
+/// allocated: free it with DeleteShapeTree (GeometryCommon.h).
+///
+/// Booleans come back as a bare TGeoCompositeShape, also when they sit inside
+/// a scale wrapper (a GDML <scaledSolid>): the scale is pushed into the
+/// operands and their placements, so anything that meshes booleans sees an
+/// ordinary one. Two cases can't be expressed that way and return nullptr,
+/// with a one-time warning: a mirroring (negative) scale on a boolean, and a
+/// non-uniform scale on a boolean whose operand is rotated off the axes.
+/// Shapes without a dedicated case are copied with Clone() and wrapped in a
+/// TGeoScaledShape. Returns nullptr for shapes that can't be drawn (e.g.
+/// TGeoHalfSpace).
 TGeoShape* CloneScaledShape(const TGeoShape* shape, double factor);
 
 }  // namespace SHiP::display
