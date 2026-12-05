@@ -58,7 +58,7 @@ export class DataSource {
     return (this.manifest && this.manifest.unit_mm_per_scene) || 1000;
   }
 
-  // Region definitions for the right-hand zoom panels, mirroring the REve view
+  // Region definitions for the right-hand zoom panels, from the view
   // config. Each: { name, camera, window: {x:[lo,hi]|null, y:…, z:…} }. The
   // client filters geometry and hits into each region's window.
   get ui() {

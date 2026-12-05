@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //
 // main.js -- four-panel sea_cucumber renderer: a main view plus three region
-// views (Spectrometer / Calorimeter / SND), mirroring the REve display. Each
+// views (Spectrometer / Calorimeter / SND). Each
 // panel is a self-contained three.js context (its own scene + camera), so the
 // region panels can show a filtered, recentred subset without touching the
 // others. The C++ side stays the source of truth; this file only renders.
@@ -231,7 +231,7 @@ function hitInWindow(h, win) {
 // extent along each windowed axis doesn't vastly exceed that window. The extent
 // test is what stops a big mother envelope (e.g. the decay vessel), whose
 // centroid sits at the vessel centre, from being pulled in whole when you box a
-// small region there -- the same "oversized" rejection the REve path uses.
+// small region there -- an "oversized" rejection.
 function meshInWindow(m, win) {
   let cx = 0, cy = 0, cz = 0;
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];

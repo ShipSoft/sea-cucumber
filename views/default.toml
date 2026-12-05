@@ -124,7 +124,7 @@ panel_h = 260
 name = "SND"
 title = "Scattering and Neutrino Detector (side view)"
 # Hide volumes from THIS view only. Find the names first with:
-#   sea_cucumber --geometry <db> --inspect 6 --inspect-match "*snd*"
+#   make_web_data --geometry <db or gdml> --inspect 6 --inspect-match "*snd*"
 # then list them here (regex or glob, case-insensitive substring match):
 # exclude = ["*emulsion*", "*brick*"]
 # No hardcoded z: the window is taken from the geometry by name match.
