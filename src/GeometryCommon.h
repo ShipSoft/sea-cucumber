@@ -6,9 +6,9 @@
 // =============================================================================
 //  GeometryCommon.h
 //
-//  Types and helpers shared by every geometry backend (GeoModel .db, GDML, the
-//  display cache) and by their callers, so none of them has to include another
-//  backend's header to get them:
+//  Types and helpers shared by every geometry backend (GeoModel .db, GDML) and
+//  by their callers, so none of them has to include another backend's header
+//  to get them:
 //
 //    * GeoLoadOptions -- what to select and how to scale it;
 //    * GeoEmit / GeoScan -- the provide() and scan() callbacks;

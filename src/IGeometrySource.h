@@ -11,10 +11,9 @@
 //  core asks a provider to emit shapes, or to scan names and positions, and
 //  stays agnostic of the backend.
 //
-//  Implementations: GeoModelGeometrySource (.db), GdmlGeometrySource (.gdml)
-//  and CachedGeometrySource (a display cache). Build a live-file provider with
-//  MakeGeometrySource (GeometrySourceFactory.h), the one place that picks the
-//  backend; callers never dispatch on the format themselves.
+//  Implementations: GeoModelGeometrySource (.db) and GdmlGeometrySource
+//  (.gdml). Build one with MakeGeometrySource (GeometrySourceFactory.h), the one place that picks
+//  the backend; callers never dispatch on the format themselves.
 // =============================================================================
 
 #include <cstddef>
@@ -34,10 +33,10 @@ class IGeometrySource {
     virtual std::size_t provide(const GeoEmit& emit) = 0;
 
     /// Shape-free reconnaissance: report (name, world z, z half-extent, depth)
-    /// in millimetres through @p scan, without building display shapes. Live
-    /// files honour the source's include/exclude/max_depth/stop_at_match and
-    /// ignore max_shapes and the z window; a cache reports every shape it holds.
-    /// Returns the number of volumes visited. Throws like provide().
+    /// in millimetres through @p scan, without building display shapes. Honours
+    /// the source's include/exclude/max_depth/stop_at_match and ignores
+    /// max_shapes and the z window. Returns the number of volumes visited.
+    /// Throws like provide().
     virtual std::size_t scan(const GeoScan& scan) = 0;
 
     /// One line for logs, e.g. "GDML 'files/ship.gdml'".

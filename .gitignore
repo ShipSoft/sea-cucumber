@@ -9,7 +9,7 @@ web/logo/
 web/configs/
 web/fonts/*.woff2
 
-# --- geometry cache (produced by: pixi run geo-cache) ------------------------
+# --- files of the removed geometry cache (old pixi run geo-cache) ------------
 geocache.*.root
 *.geocache.root
 
