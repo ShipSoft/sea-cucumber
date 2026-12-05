@@ -16,6 +16,7 @@
 #include <TGeoShape.h>
 
 #include <cstddef>
+#include <iostream>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -152,7 +153,15 @@ std::unique_ptr<RootCsg::TBaseMesh> csgMesh(const TGeoHMatrix& m, const TGeoShap
     // vertices mirrored, polygon winding not -- and RootCsg would get the
     // boolean wrong, so refuse it rather than draw the wrong solid. (The
     // sources fold a <scaledSolid> into the boolean and reject mirrored ones.)
-    if (mirrored(m, shape)) return nullptr;
+    if (mirrored(m, shape)) {
+        static bool warned = false;
+        if (!warned) {
+            warned = true;
+            std::cerr << "[ShapeMesh] boolean with a mirrored operand (reflecting placement or "
+                         "negative scale) -- not meshed, the volume is skipped\n";
+        }
+        return nullptr;
+    }
     std::unique_ptr<TBuffer3D> b(shape->MakeBuffer3D());
     if (!b || b->NbPnts() == 0 || b->NbPols() == 0) return nullptr;
     Double_t* v = b->fPnts;

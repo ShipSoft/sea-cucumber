@@ -127,8 +127,18 @@ bool WorldZExtent(const TGeoShape* shape, const TGeoHMatrix& toWorld, double& zc
 // TGeoBoolNode, but ~TGeoBoolNode leaves the operand shapes and matrices
 // alone, and ~TGeoScaledShape leaves its inner shape and TGeoScale alone. Every
 // source emits shapes whose whole tree is newly allocated for that emit, so this
-// frees all of it (never gGeoIdentity), unregistering matrices quietly first.
+// frees all of it (never gGeoIdentity, never a borrowed shape -- see below),
+// unregistering matrices quietly first. Call it with the same gGeoManager
+// current as when the tree was built: registered matrices are removed from the
+// current manager's list.
 void DeleteShapeTree(TGeoShape* shape);
+
+// Mark @p shape as borrowed: it belongs to a geometry that lives for the whole
+// process (e.g. a cached GDML world) and may appear inside emitted trees,
+// which DeleteShapeTree then leaves alone. Used where copying a shape is not
+// possible without leaking (TGeoTessellated, whose destructor in ROOT 6.40
+// does not free the search structure every new instance builds).
+void MarkBorrowedShape(const TGeoShape* shape);
 
 }  // namespace SHiP::display
 
