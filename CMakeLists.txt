@@ -32,16 +32,7 @@ find_package(
     6.40
     CONFIG
     REQUIRED
-    COMPONENTS
-        Core
-        RIO
-        Tree
-        Hist
-        MathCore
-        Geom
-        Gdml
-        ROOTNTuple
-        RCsg
+    COMPONENTS Core RIO Tree Hist MathCore Geom Gdml ROOTNTuple RCsg
 )
 
 # --- Official SHiP event data model (dictionary classes) ---------------------
