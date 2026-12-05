@@ -16,17 +16,14 @@ data file in the SHiP event data model, and an optional TOML view config — and
 links no analysis or framework code, so it runs independently of how the data
 was produced.
 
-There are **two viewers**, sharing one core:
-
-- a **web frontend** (three.js) — a panelised, fully controllable interface you
-  run in the browser (the primary interface); and
-- a **ROOT REve** display — the original in-ROOT viewer, kept as a parallel
-  option.
+The viewer is a **web frontend** (three.js): a panelised, fully controllable
+interface you run in the browser. (The earlier ROOT REve display has been
+removed.)
 
 Following the ALICE O2 event-display design ([arXiv:2503.00088](https://arxiv.org/abs/2503.00088)),
 the C++ side is a *producer*: it loads the geometry, reads the data model, resolves
-colours, and (for the web path) tessellates geometry into display files; the web
-frontend then just *renders* them. Nothing about the physics or geometry is
+colours, and tessellates geometry into display files; the web frontend then just
+*renders* them. Nothing about the physics or geometry is
 re-interpreted at view time.
 
 It consumes geometry and data the same way [aegir](https://github.com/ShipSoft/aegir)
@@ -39,7 +36,7 @@ does: it links [SHiPDataModel](https://github.com/ShipSoft/data-model), reads th
 
 ```
 pixi run build       # configure + build
-pixi run test        # ctest (RNTuple round-trip, DB resolution, geometry cache, GDML)
+pixi run test        # ctest (RNTuple round-trip, DB resolution, GDML, meshing)
 pixi run lint        # prek: clang-format, cpplint, gersemi, cmakelint, codespell, reuse
 ```
 
@@ -58,33 +55,24 @@ pixi run web        # open http://localhost:8080
 
 `web-data` tessellates the geometry and writes `web/data/` (`geometry.json`, one
 `event_<i>.json` per event, `manifest.json`). Useful flags: `--out <dir>`,
-`--events all|<i>`, `--depth <n>`, `--max-shapes <n>`.
+`--events all|<i>`, `--depth <n>`, `--max-shapes <n>`. A bare `--geometry`
+filename is resolved against the CWD, then `$SHIPGEOMETRY_ROOT/share/geometry/`,
+matching aegir. `pixi run demo --geometry <file>` writes a synthetic event and
+produces its web data in one go.
 
 In the browser you get a control sidebar, a main 3D view, and any number of
 floating views you create and shape interactively — draw a region on a view to
 open it as a zoom, resize/stack/lock views, recolour borders, and save or load
 the whole layout. See the [manual](docs/MANUAL.md) for the full interface.
 
-## Run — ROOT REve display
-
-```
-pixi run sc --geometry ship_geometry.db --data output.root --view views/default.toml --event 0
-```
-
-Flags: `--geometry <db|gdml>` (required), `--data <root>` (required), `--view <toml>`,
-`--ntuple <name>` (default `events`), `--event <i>`, `--scale <f>`, `--logo <dir>`,
-`--geo-cache <prefix>`. A bare `--geometry` filename is resolved against the CWD,
-then `$SHIPGEOMETRY_ROOT/share/geometry/`, matching aegir. The aliases `sc`,
-`run_event_display`, and `ED` all launch it.
-
 ## GDML geometry
 
-Anywhere a `.db` is accepted, a GDML file works too — `sc`, `web-data`,
-`geo-cache`, `demo`, and `--inspect`:
+Anywhere a `.db` is accepted, a GDML file works too — `web-data` (including
+`--inspect`) and `demo`:
 
 ```
-pixi run sc --geometry ship_geometry.gdml --data output.root --view views/default.toml
-pixi run sc --geometry ship_geometry.gdml --inspect 4
+pixi run web-data --geometry ship_geometry.gdml --data output.root --view views/default.toml
+pixi run web-data --geometry ship_geometry.gdml --inspect 4
 ```
 
 The format is chosen by extension (`.gdml` / `.db`), or by file content for any
@@ -98,30 +86,18 @@ view config's patterns. See the [manual](docs/manual.md#6-gdml-geometry).
 To find where subsystems sit in z (no data file needed):
 
 ```
-pixi run sc --geometry ship_geometry.db --inspect 4
-pixi run sc --geometry ship_geometry.db --inspect 6 --inspect-match "*snd*"
-```
-
-## Geometry cache
-
-Reading a ~1M-volume `.db` takes seconds on every launch. Convert it once so the
-REve display loads quickly:
-
-```
-pixi run geo-cache --geometry ship_geometry.db --view views/default.toml
-pixi run sc --geo-cache geocache --geometry ship_geometry.db --data output.root
+pixi run web-data --geometry ship_geometry.db --inspect 4
+pixi run web-data --geometry ship_geometry.db --inspect 6 --inspect-match "*snd*"
 ```
 
 ## Architecture
 
 ```
   .db   --+
-          +->  IGeometrySource  (GeoModel / Gdml / CachedGeometrySource,
-  .gdml --+                      picked by MakeGeometrySource)
-                     |
+          +->  IGeometrySource  (GeoModel / Gdml, picked by MakeGeometrySource)
+  .gdml --+          |
                      v
-  view.toml -->  [ core ]  --->  REve viewer          (pixi run sc)
-                     |     \-->  make_web_data (JSON)  --->  three.js frontend
+  view.toml -->  [ core ]  --->  make_web_data (JSON)  --->  three.js frontend
                      ^                                        (pixi run web)
                      |
   .root ---->  IEventSource     (RNTupleEventSource, events ntuple)
@@ -129,8 +105,7 @@ pixi run sc --geo-cache geocache --geometry ship_geometry.db --data output.root
 
 The core knows only visual primitives and the view config. Backends sit behind
 `IGeometrySource` / `IEventSource`, so swapping detector or file format never
-touches the core. The web frontend depends only on the JSON the producer writes
-— not on REve.
+touches the core. The web frontend depends only on the JSON the producer writes.
 
 ### Data model
 
@@ -145,9 +120,9 @@ collections are missing. Positions are millimetres on disk.
 when built with `-DSHIP_USE_GEOMETRY_SERVICE=ON`, else directly with GeoModelIO).
 `GdmlGeometrySource` parses a `.gdml` file into TGeo with `TGDMLParse` and emits
 the same shapes, in the same units, under the same filtering rules.
-For REve it becomes REve shapes; for the web it is tessellated to triangle meshes
-via `TBuffer3D`. Dense replicated subsystems (straws, tiles) should be filtered
-via `include`/`exclude` regexes to keep both viewers responsive.
+It is tessellated to triangle meshes via `TBuffer3D` (booleans via ROOT's CSG
+library). Dense replicated subsystems (straws, tiles) should be filtered via
+`include`/`exclude` regexes to keep the viewer responsive.
 
 ## Documentation
 
@@ -156,7 +131,7 @@ via `include`/`exclude` regexes to keep both viewers responsive.
 
 ## Status
 
-Alpha. Both viewers are usable for day-to-day event inspection; interfaces may
+Alpha. The web viewer is usable for day-to-day event inspection; interfaces may
 still change. Known limitations are listed in the release notes and the manual —
 notably that the web frontend loads three.js from a CDN (vendor it locally on
 air-gapped networks), and that the `SHiPGeometryService` binding is still stubbed

@@ -4,10 +4,10 @@
 //  Parses a small hand-written GDML file and checks the GDML provider honours
 //  the same contract as the GeoModel one: names, mm output (whatever unit TGeo
 //  stored), length_scale, include/exclude/glob, stop_at_match through
-//  assemblies, depth cap, z window, the shape-free scan, format detection,
-//  the factory, and a round-trip through the geometry cache. Also checks that
-//  loading GDML leaves the caller's gGeoManager alone. No .db or GeoModel
-//  needed.
+//  assemblies, depth cap, z window, the shape-free scan, format detection and
+//  the factory; that scaled booleans fold into plain ones; and that emitted
+//  shape trees are freed completely. Also checks that loading GDML leaves the
+//  caller's gGeoManager alone. No .db or GeoModel needed.
 // =============================================================================
 
 #include <TGeoBBox.h>
@@ -35,7 +35,6 @@
 #include <vector>
 
 #include "GdmlGeometrySource.h"
-#include "GeometryCache.h"
 #include "GeometrySourceFactory.h"
 #include "ShapeMesh.h"
 
@@ -372,40 +371,18 @@ int main() {
               "scan reaches assembly children at max_depth 0, reported at depth 0");
     }
 
-    // --- round-trip through the display cache ------------------------------------
+    // --- scan: millimetres whatever length_scale, box centre for z --------------
     {
-        const std::string cachePath = "sc_test_gdml_cache.root";
-        auto src = SHiP::display::MakeGeometrySource(gdml, quiet());
-        const std::size_t n = SHiP::display::WriteGeometryCache(*src, cachePath, "gdml unit test");
-        check(n == 5, "cache captured 5 shapes");
-        SHiP::display::CachedGeometrySource cache(cachePath);
-        const auto back = collect(cache);
-        const Rec* t = find(back, "Target#0");
-        check(back.size() == 5 && t && near(t->z, 100) && near(t->dz, 25),
-              "cache replays GDML shapes in mm");
-        std::remove(cachePath.c_str());
-    }
-    {
-        // A cache written at a scene scale scans back in millimetres.
-        const std::string cachePath = "sc_test_gdml_cache_scaled.root";
         auto o = quiet();
-        o.length_scale = 0.01;
-        auto src = SHiP::display::MakeGeometrySource(gdml, o);
-        SHiP::display::WriteGeometryCache(*src, cachePath, "gdml unit test (scaled)");
-        SHiP::display::CachedGeometrySource cache(cachePath, 0.01);
+        o.length_scale = 0.01;  // provide() would emit at this scale; scan() reports mm
+        o.include = {"^Joint$"};
         std::vector<Rec> hits;
-        const std::size_t visited =
-            cache.scan([&](const std::string& n, double z, double dz, int d) {
+        SHiP::display::MakeGeometrySource(gdml, o)->scan(
+            [&](const std::string& n, double z, double dz, int d) {
                 hits.push_back({n, 0, 0, z, 0, 0, dz, "", d});
             });
-        const Rec* t = find(hits, "Target#0");
-        const Rec* j = find(hits, "Joint#3");
-        check(visited == 5 && hits.size() == 5, "cache scan reports every cached shape");
-        check(t && near(t->z, 100) && near(t->dz, 25), "cache scan reports mm (Target 100 +/- 25)");
-        check(j && near(j->z, -960) && near(j->dz, 90),
-              "cache scan uses the box origin (Joint spans -1050..-870 mm)");
-        check(cache.describe() == "geometry cache '" + cachePath + "'", "cache describe()");
-        std::remove(cachePath.c_str());
+        check(hits.size() == 1 && near(hits[0].z, -960) && near(hits[0].dz, 90),
+              "scan reports mm and the box centre (Joint spans -1050..-870 mm)");
     }
 
     // --- CloneScaledShape on shapes the fixture doesn't cover ---------------------

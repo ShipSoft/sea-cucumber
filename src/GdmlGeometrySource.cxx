@@ -9,8 +9,8 @@
 //
 //   1. Constructing a TGeoManager DELETES the current gGeoManager, and a
 //      TGeoManager's destructor deletes every shape registered with it. Shapes
-//      emitted earlier (e.g. held by REve) are registered there, so a naive
-//      TGeoManager::Import would free them under the display's feet. We park
+//      the caller already holds are registered there, so a naive
+//      TGeoManager::Import would free them under the caller's feet. We park
 //      gGeoManager while parsing and restore it afterwards, and keep our own
 //      manager alive privately for the process lifetime.
 //

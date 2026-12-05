@@ -3,20 +3,19 @@
 // =============================================================================
 //  make_web_data -- produce the display files the web frontend consumes.
 //
-//  This is the C++ "producer" half of the ALICE-style split. It reuses the very
-//  same geometry walk and event source the REve display uses, so the browser
-//  shows the same data -- it only changes the OUTPUT: instead of REve elements,
-//  it writes JSON.
+//  This is the C++ "producer" half of the ALICE-style split: it walks the
+//  geometry (GeoModel .db or GDML) and reads the RNTuple event data, and writes
+//  JSON for the browser.
 //
 //    geometry.json   tessellated meshes (vertices + triangle indices), colours
-//                    and transparency resolved exactly as the REve path does
+//                    and transparency resolved from the view config
 //    event_<i>.json  one file per event: hits (+ energy, pdg) and truth vertex
 //    manifest.json   { nEvents, geometry, unit_mm_per_scene }
 //
 //  Tessellation: plain shapes (boxes, tubes, pcons, ...) produce a polygon mesh
 //  through ROOT's TBuffer3D (the same buffer the OpenGL viewer uses). Booleans
 //  (TGeoCompositeShape) have no buffer of their own; they are meshed with
-//  ROOT's CSG library (RootCsg), exactly as the REve viewer does. We transform
+//  ROOT's CSG library (RootCsg), the way ROOT's own viewers do. We transform
 //  each mesh's vertices into the world frame with the volume's matrix, and emit
 //  native millimetres -- the frontend scales mm -> scene units itself
 //  (manifest.unit_mm_per_scene).
@@ -24,6 +23,9 @@
 //  Usage:
 //    make_web_data --geometry ship.db|ship.gdml --data events.root [--view v.toml]
 //                  [--out web/data] [--events all|<i>]
+//    make_web_data --geometry ship.db|ship.gdml --inspect [depth]
+//                  [--inspect-match <pat>] [--inspect-all]
+//        list the geometry's volumes (name, count, z span) and exit
 // =============================================================================
 
 #include <TGeoMatrix.h>
@@ -31,6 +33,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -38,6 +41,8 @@
 #include <utility>
 #include <vector>
 
+#include "GeometryCommon.h"
+#include "GeometryInventory.h"
 #include "GeometrySourceFactory.h"
 #include "IEventSource.h"
 #include "RNTupleEventSource.h"
@@ -115,6 +120,9 @@ int main(int argc, char* argv[]) {
     std::string geometry, dataFile, viewFile, outDir = "web/data", eventsArg = "all";
     int webDepth = 4;                  // deeper than the envelope pass
     std::size_t webMaxShapes = 20000;  // keep geometry.json a sane size
+    int inspectDepth = -1;             // >=0 => print a geometry inventory and exit
+    std::string inspectMatch;          // optional name filter for --inspect
+    bool inspectAll = false;           // list every instance instead of aggregating
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto nxt = [&]() { return (i + 1 < argc) ? argv[++i] : ""; };
@@ -132,15 +140,36 @@ int main(int argc, char* argv[]) {
             webDepth = std::stoi(nxt());
         else if (a == "--max-shapes")
             webMaxShapes = static_cast<std::size_t>(std::stoll(nxt()));
-        else if (a == "-h" || a == "--help") {
+        else if (a == "--inspect-match")
+            inspectMatch = nxt();
+        else if (a == "--inspect-all")
+            inspectAll = true;
+        else if (a == "--inspect") {
+            // Optional depth; defaults to 2 when the next token is another flag.
+            inspectDepth = (i + 1 < argc && argv[i + 1][0] != '-') ? std::stoi(nxt()) : 2;
+        } else if (a == "-h" || a == "--help") {
             std::cout << "Usage: make_web_data --geometry ship.db|ship.gdml --data events.root "
                          "[--view v.toml] [--out web/data] [--events all|<i>] "
-                         "[--depth 4] [--max-shapes 20000]\n";
+                         "[--depth 4] [--max-shapes 20000]\n"
+                         "       make_web_data --geometry ship.db|ship.gdml --inspect [depth] "
+                         "[--inspect-match <pat>] [--inspect-all]\n"
+                         "           list the geometry's volumes (name, count, z span) and exit; "
+                         "<pat> is a regex or glob, e.g. \"*snd*\"\n";
             return 0;
         }
     }
+    if (!geometry.empty() && inspectDepth >= 0) {
+        try {
+            SHiP::display::PrintGeometryInventory(geometry, inspectDepth, inspectMatch, inspectAll);
+        } catch (const std::exception& e) {
+            std::cerr << "error: " << e.what() << "\n";
+            return 1;
+        }
+        return 0;
+    }
     if (geometry.empty() || dataFile.empty()) {
-        std::cerr << "error: --geometry and --data are required\n";
+        std::cerr << "error: --geometry and --data are required (--inspect needs only "
+                     "--geometry)\n";
         return 2;
     }
 
@@ -175,10 +204,9 @@ int main(int argc, char* argv[]) {
     }
 
     // --- geometry.json ------------------------------------------------------
-    // Walk exactly as the display's main pass does (envelopes), honouring the
-    // view's geometry include/exclude/depth so the browser shows the same set.
-    // Walk deeper than the REve "envelope" pass: for the web view we want real
-    // detector geometry, not just the outer shells. Descend past envelopes
+    // Honour the view's geometry include/exclude, but walk deeper than the
+    // envelope level: for the web view we want real detector geometry, not
+    // just the outer shells. Descend past envelopes
     // (stop_at_match = false) to a bounded depth, drop the big cavern/world
     // shells, and cap the shape count so the JSON stays a sane size.
     SHiP::display::GeoLoadOptions opt;
@@ -285,7 +313,7 @@ int main(int argc, char* argv[]) {
 
     // --- manifest.json ------------------------------------------------------
     // Include the region definitions so the web client can build the three zoom
-    // panels (Spectrometer / Calorimeter / SND), mirroring the REve views.
+    // panels (Spectrometer / Calorimeter / SND).
     // Only explicit windows are emitted; name-derived (`match`) regions would
     // need the geometry scan and are left for the client to ignore for now.
     const std::string mp = outDir + "/manifest.json";

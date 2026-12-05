@@ -8,10 +8,10 @@
 //
 //  The GDML geometry provider -- the sea_cucumber analogue of aegir's
 //  `geometry_gdml_provider`. It parses a .gdml file with ROOT's TGDMLParse into
-//  a TGeo volume tree and walks it with EXACTLY the same semantics as
-//  WalkGeoModelWorld, so everything downstream (REve display, geometry cache,
-//  web producer, region windows, --inspect) behaves identically whichever
-//  backend produced the shapes:
+//  a TGeo volume tree and walks it with the same options as WalkGeoModelWorld,
+//  so everything downstream (web producer, --inspect, demo events) works the
+//  same whichever backend produced the shapes (the deliberate differences are
+//  listed at the walk in the .cxx):
 //
 //    * include / exclude regexes (or globs), icase, max_depth, stop_at_match,
 //      max_shapes, the z window with whole-subtree pruning, length_scale;
@@ -38,8 +38,8 @@
 //  deep to be drawn either).
 //
 //  The parsed geometry is cached per path for the process lifetime (like
-//  GetCachedGeoModelWorld): the display walks the same geometry several times
-//  (whole-detector pass, name scan, region pass) and must not re-parse.
+//  GetCachedGeoModelWorld): a tool that walks the same geometry more than once
+//  (e.g. with different options) must not re-parse it.
 // =============================================================================
 
 #include <cstddef>
