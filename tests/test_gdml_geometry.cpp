@@ -19,6 +19,7 @@
 #include <TGeoScaledShape.h>
 #include <TGeoShape.h>
 #include <TGeoSphere.h>
+#include <TGeoTessellated.h>
 #include <TGeoTube.h>
 #include <TGeoXtru.h>
 #include <TObjArray.h>
@@ -459,6 +460,29 @@ int main() {
         check(SHiP::display::CloneScaledShape(
                   new TGeoScaledShape(makeRotated(), new TGeoScale(2., 1., 1.)), 1.) == nullptr,
               "non-uniform scale with a rotated operand is refused");
+    }
+
+    // --- shapes without an exact copy are borrowed, not copied ---------------------
+    {
+        // A tetrahedron. A copied TGeoTessellated would leak its search
+        // structure, so the original is wrapped and left alone on free.
+        using V = TGeoTessellated::Vertex_t;
+        auto* tess = new TGeoTessellated("tet", 4);
+        tess->AddFacet(V(0., 0., 0.), V(10., 0., 0.), V(0., 10., 0.));
+        tess->AddFacet(V(0., 0., 0.), V(0., 10., 0.), V(0., 0., 10.));
+        tess->AddFacet(V(0., 0., 0.), V(0., 0., 10.), V(10., 0., 0.));
+        tess->AddFacet(V(10., 0., 0.), V(0., 0., 10.), V(0., 10., 0.));
+        tess->CloseShape(true, true, false);
+        auto* out = dynamic_cast<TGeoScaledShape*>(SHiP::display::CloneScaledShape(tess, 2.));
+        check(out && out->GetShape() == tess && near(out->GetScale()->GetScale()[0], 2),
+              "tessellated shape: original wrapped in the scale, not copied");
+        SHiP::display::DeleteShapeTree(out);
+        auto* u = new TGeoCompositeShape(
+            "", new TGeoUnion(new TGeoBBox(20., 20., 20.), tess, nullptr, nullptr));
+        for (int i = 0; i < 20; ++i) {
+            SHiP::display::DeleteShapeTree(SHiP::display::CloneScaledShape(u, 0.5));
+        }
+        check(tess->GetNfacets() == 4, "borrowed original survives DeleteShapeTree");
     }
 
     // --- emitted booleans are freed completely --------------------------------------

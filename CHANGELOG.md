@@ -29,9 +29,10 @@
   lists the geometry's volumes (name, count, z span) and exits.
 
 ### Fixed
-- Emitted boolean shapes no longer leak their operands and matrices: sources
-  emit fully-owned shape trees and callers free them with `DeleteShapeTree`
-  (`~TGeoBoolNode` frees neither). Affects `.db` and GDML input alike.
+- Emitted boolean shapes no longer leak their operands and matrices: callers
+  free emitted shape trees with `DeleteShapeTree` (`~TGeoBoolNode` frees
+  neither), which leaves alone the shapes of the cached GDML world that a tree
+  may borrow. Affects `.db` and GDML input alike.
 - `make_web_data` no longer drops boolean volumes (`TGeoCompositeShape`) from
   `geometry.json`: `TGeoCompositeShape::MakeBuffer3D()` returns nullptr, so they
   are now meshed with ROOT's CSG library (`RCsg`), as ROOT's viewers do.

@@ -19,6 +19,7 @@
 #include <cstdlib>  // std::getenv
 #include <filesystem>
 #include <iostream>
+#include <unordered_set>
 
 namespace SHiP::display {
 
@@ -115,19 +116,31 @@ bool WorldZExtent(const TGeoShape* shape, const TGeoHMatrix& toWorld, double& zc
 }
 
 namespace {
+std::unordered_set<const TGeoShape*>& borrowedShapes() {
+    static std::unordered_set<const TGeoShape*> borrowed;
+    return borrowed;
+}
+
 void deleteMatrix(TGeoMatrix* m) {
     if (!m || m == gGeoIdentity) return;
     if (m->IsRegistered() && gGeoManager) {
         // ~TGeoMatrix would do this too, but with a warning for every matrix.
-        gGeoManager->GetListOfMatrices()->Remove(m);
-        m->ResetBit(TGeoMatrix::kGeoRegistered);
+        // Only clear the flag if it really was in this manager's list, so a
+        // mismatch (another manager current) still gets ROOT's warning.
+        if (gGeoManager->GetListOfMatrices()->Remove(m)) {
+            m->ResetBit(TGeoMatrix::kGeoRegistered);
+        }
     }
     delete m;
 }
 }  // namespace
 
+void MarkBorrowedShape(const TGeoShape* shape) {
+    if (shape) borrowedShapes().insert(shape);
+}
+
 void DeleteShapeTree(TGeoShape* shape) {
-    if (!shape) return;
+    if (!shape || borrowedShapes().count(shape)) return;
     if (auto* c = dynamic_cast<TGeoCompositeShape*>(shape)) {
         TGeoShape* left = nullptr;
         TGeoShape* right = nullptr;

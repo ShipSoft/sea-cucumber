@@ -80,16 +80,25 @@ TGeoHMatrix scaledTranslation(const TGeoMatrix* m, double f) {
     return out;
 }
 
+// Shapes CloneScaledShape refused on purpose (and said why). The walk uses it
+// so a deliberate refusal isn't reported a second time as "unsupported".
+std::size_t gRefusals = 0;
+
 void warnOnce(const std::string& what) {
     static std::set<std::string> warned;
+    ++gRefusals;
     if (warned.insert(what).second) {
         std::cerr << "[GdmlGeometrySource] " << what << " -- volumes using it are skipped\n";
     }
 }
 
 void warnUnsupportedOnce(const TGeoShape* s) {
-    warnOnce(std::string("cannot draw TGeo shape '") + (s ? s->ClassName() : "<null>") +
-             "' (add a case in CloneScaledShape())");
+    static std::set<std::string> warned;
+    const std::string type = s ? s->ClassName() : "<null>";
+    if (warned.insert(type).second) {
+        std::cerr << "[GdmlGeometrySource] cannot draw TGeo shape '" << type
+                  << "' -- volumes using it are skipped\n";
+    }
 }
 
 using Diag = std::array<double, 3>;  // a diagonal scale, one factor per axis
@@ -153,8 +162,8 @@ bool cloneOperand(const TGeoShape* shape, const TGeoMatrix* m, const Diag& k, TG
 
 // Rebuild a boolean scaled by diag(@p k): scaled operands, scaled placements,
 // and a bare TGeoCompositeShape on top -- never a scale wrapper around a
-// boolean, which nothing downstream can mesh. Every node is new, so the result
-// is freed with DeleteShapeTree.
+// boolean, which nothing downstream can mesh. Free the result with
+// DeleteShapeTree: an operand may wrap a borrowed shape (see cloneDiag).
 TGeoShape* cloneComposite(const TGeoCompositeShape* c, const Diag& k) {
     const TGeoBoolNode* node = c->GetBoolNode();
     if (!node) return nullptr;
@@ -322,13 +331,14 @@ void walk(const TGeoVolume* vol, const TGeoHMatrix& parentToWorld, int depth, bo
         }
 
         if (incl && inZ) {
+            const std::size_t refusalsBefore = gRefusals;
             TGeoShape* shape = CloneScaledShape(child->GetShape(), st.outScale);
             if (shape) {
                 const TGeoHMatrix global = scaledTranslation(&childToWorld, st.outScale);
                 st.emit(name + "#" + std::to_string(i), shape, global, depth);
                 ++st.emitted;
-            } else {
-                warnUnsupportedOnce(child->GetShape());
+            } else if (gRefusals == refusalsBefore) {
+                warnUnsupportedOnce(child->GetShape());  // not already explained
             }
             if (st.opt.stop_at_match) continue;  // envelope: don't descend
         }
@@ -396,8 +406,7 @@ std::map<std::string, GdmlHolder>& gdmlCache() {
 }
 
 // Exact copy of a plain (non-boolean, non-scaled) shape with every length times
-// @p f. Shapes without a dedicated case are copied with Clone() and wrapped in
-// a uniform scale.
+// @p f, or nullptr for types without a dedicated case.
 TGeoShape* cloneUniform(const TGeoShape* s, double f) {
     if (!s) return nullptr;
     const std::type_info& t = typeid(*s);  // exact type: subclasses need their own case
@@ -512,18 +521,14 @@ TGeoShape* cloneUniform(const TGeoShape* s, double f) {
         // fall through to the generic copy
     }
 
-    // Anything else (tessellated solids, twisted shapes added in newer ROOT,
-    // ...): an independent copy (TObject::Clone streams it), in a uniform
-    // scale. Copied rather than referenced so the emitted tree owns every node.
-    auto* copy = static_cast<TGeoShape*>(s->Clone());
-    if (!copy || f == 1.0) return copy;
-    return new TGeoScaledShape(copy, new TGeoScale(f, f, f));
+    return nullptr;  // no exact copy for this type: the caller borrows the original
 }
 
-// Deep copy of @p s scaled by diag(@p k). Booleans come back as bare
+// Copy of @p s scaled by diag(@p k). Booleans come back as bare
 // TGeoCompositeShapes (see cloneComposite); scale wrappers are folded into the
-// scale; everything else is an exact copy, wrapped in a TGeoScale only when the
-// scale is non-uniform or mirrors.
+// scale; everything else is an exact copy (wrapped in a TGeoScale only when the
+// scale is non-uniform or mirrors) or, for types with no exact copy, the
+// borrowed original wrapped in a TGeoScale (below).
 TGeoShape* cloneDiag(const TGeoShape* s, const Diag& k) {
     if (!s) return nullptr;
     if (const auto* c = dynamic_cast<const TGeoCompositeShape*>(s)) return cloneComposite(c, k);
@@ -537,10 +542,18 @@ TGeoShape* cloneDiag(const TGeoShape* s, const Diag& k) {
     if (t == typeid(TGeoHalfSpace) || t == typeid(TGeoShapeAssembly)) {
         return nullptr;  // infinite / no solid of its own: nothing to draw
     }
-    if (isUniform(k) && k[0] > 0) return cloneUniform(s, k[0]);
-    TGeoShape* base = cloneUniform(s, 1.0);
-    if (!base) return nullptr;
-    return new TGeoScaledShape(base, new TGeoScale(k[0], k[1], k[2]));
+    if (isUniform(k) && k[0] > 0) {
+        if (TGeoShape* exact = cloneUniform(s, k[0])) return exact;
+    } else if (TGeoShape* base = cloneUniform(s, 1.0)) {
+        return new TGeoScaledShape(base, new TGeoScale(k[0], k[1], k[2]));
+    }
+    // No exact copy (tessellated solids, twisted shapes, a degenerate xtru):
+    // wrap the ORIGINAL, which the cached world keeps alive, and mark it
+    // borrowed so DeleteShapeTree frees only the wrapper. Copying instead would
+    // leak: a new TGeoTessellated builds a search structure its destructor
+    // never frees (ROOT 6.40).
+    MarkBorrowedShape(s);
+    return new TGeoScaledShape(const_cast<TGeoShape*>(s), new TGeoScale(k[0], k[1], k[2]));
 }
 
 }  // namespace
