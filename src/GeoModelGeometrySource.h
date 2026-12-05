@@ -8,7 +8,7 @@
 //
 //  The GeoModel .db geometry provider -- the sea_cucumber analogue of aegir's
 //  `geometry_geomodel_provider`. It obtains the GeoModel world the aegir way
-//  (via SHiPGeometryService when available) and walks it into REve shapes with
+//  (via SHiPGeometryService when available) and walks it into TGeo shapes with
 //  WalkGeoModelWorld.
 //
 //  DB path resolution follows the aegir convention exactly (ResolveGeometryPath

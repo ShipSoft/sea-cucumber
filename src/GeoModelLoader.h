@@ -26,16 +26,15 @@
 //      converting GeoModel's native millimetres to TGeo's native
 //      centimetres (factor 0.1) on every length.
 //    * Emits (name, TGeoShape*, global-transform, depth) through a caller
-//      supplied callback.  The display wraps each emission in a
-//      REveGeoShape and colours it -- exactly what BuildGeoShapes already
-//      does for TGeoNodes, so the existing colour/opacity code is reused.
+//      supplied callback (make_web_data meshes each emission for
+//      geometry.json).
 //
-//  Why a callback instead of building REve elements here
-//  -----------------------------------------------------
-//  Keeping this module free of any REve/EVE include makes it unit-testable
-//  without a running EVE manager, and keeps the shape-translation logic in
-//  one place independent of how the display chooses to render it.  The only
-//  ROOT types in this header are TGeoShape / TGeoHMatrix.
+//  Why a callback
+//  --------------
+//  Keeping this module free of any rendering code makes it unit-testable and
+//  keeps the shape-translation logic in one place, independent of how the
+//  caller renders it.  The only ROOT types in this header are TGeoShape /
+//  TGeoHMatrix.
 //
 //  Units and frame
 //  ---------------
@@ -51,7 +50,7 @@
 //  --------------------------------------
 //  The SHiP geometry has very heavy replicated structures (~9600 straw
 //  tubes, ~16300 UT tiles, calorimeter fibres, 330 timing bars).  Emitting
-//  one mesh per copy will overwhelm a web-REve client.  Use `include`
+//  one mesh per copy will overwhelm a web client.  Use `include`
 //  (and optionally `exclude`) regexes to keep only what you want, and lean
 //  on `stop_at_match` (default true) so a matched *envelope* volume is
 //  emitted as a single shape and its dense interior is NOT descended into
@@ -69,7 +68,7 @@ class GeoVPhysVol;  // GeoModel world / physical volume (from SHiPGeometryServic
 namespace SHiP::display {
 
 // Walk an already-loaded GeoModel world, emitting matched shapes through
-// `emit`. This is the display-specific half (GeoModel tree -> TGeo/REve) and
+// `emit`. This is the translation half (GeoModel tree -> TGeo) and
 // is deliberately separate from *how* the world was obtained: pass a world
 // from SHiPGeometryService (the aegir way) or from the direct-open helper
 // below -- either works. Returns the number of shapes emitted.

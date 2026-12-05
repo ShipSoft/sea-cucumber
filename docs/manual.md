@@ -6,9 +6,9 @@ SPDX-License-Identifier: LGPL-3.0-or-later
 # sea_cucumber manual
 
 The SHiP event display. It reads a GeoModel geometry database (or a GDML file)
-and the official SHiP RNTuple data model, and renders geometry and events two ways: the built-in
-ROOT REve viewer, and a standalone web frontend (three.js) that you fully
-control.
+and the official SHiP RNTuple data model, and renders geometry and events in a
+standalone web frontend (three.js) that you fully control. (The earlier ROOT
+REve viewer has been removed.)
 
 This manual covers everything: building, the command-line tools, the view
 configuration, and the web interface.
@@ -26,11 +26,12 @@ model, resolves colours, and tessellates geometry — and it *produces display
 files*; a separate viewer *renders* them. Nothing about the physics or geometry
 is re-interpreted at view time.
 
-There are three ways to view:
+There are two ways to look at things:
 
-- **REve** (`sea_cucumber`): the ROOT web viewer, launched from C++.
-- **Web frontend** (`web/`): a static three.js page consuming produced JSON.
-- **Inspection** (`--inspect`): a text dump of the geometry, no rendering.
+- **Web frontend** (`web/`): a static three.js page consuming the JSON that
+  `make_web_data` produces.
+- **Inspection** (`make_web_data --inspect`): a text dump of the geometry, no
+  rendering.
 
 The reusable core (`src/`) is split behind two interfaces so the pieces are
 independently testable:
@@ -38,13 +39,14 @@ independently testable:
 - `IEventSource` — yields an event's hits, MC particles, etc.
   (`RNTupleEventSource` reads the `events` RNTuple).
 - `IGeometrySource` — emits geometry shapes (`provide`) or reports volume names
-  and z positions without building shapes (`scan`, used by `--inspect` and
-  name-matched regions). `GeoModelGeometrySource` reads the GeoModel `.db`,
-  `GdmlGeometrySource` a `.gdml` file, and `CachedGeometrySource` replays a
-  pre-built cache. `MakeGeometrySource` picks the `.db` or GDML backend from the
-  `--geometry` file; it is the only place that looks at the format. The types
-  all backends share (`GeoLoadOptions`, the callbacks, name patterns, path
-  lookup) live in `GeometryCommon.h`.
+  and z positions without building shapes (`scan`, used by `--inspect`).
+  `GeoModelGeometrySource` reads the GeoModel `.db` and `GdmlGeometrySource` a
+  `.gdml` file. `MakeGeometrySource` picks the backend from the `--geometry`
+  file; it is the only place that looks at the format. The types all backends
+  share (`GeoLoadOptions`, the callbacks, name patterns, path lookup,
+  `DeleteShapeTree`) live in `GeometryCommon.h`. An emitted shape belongs to the
+  caller, who frees it with `DeleteShapeTree` (plain `delete` leaks a boolean's
+  operands).
 
 ---
 
@@ -57,21 +59,10 @@ sea_cucumber is a pixi workspace. All workflows go through pixi tasks:
 | `pixi run build` | Configure + compile (CMake + Ninja). |
 | `pixi run test` | Build, then run the CTest suite. |
 | `pixi run lint` | Run the pre-commit hooks (formatting, cpplint, REUSE…). |
-| `pixi run sea_cucumber …` (aliases `sc`, `run_event_display`, `ED`) | Launch the REve display. |
-| `pixi run web-data …` | Produce the web display files into `web/data`. |
+| `pixi run web-data …` | Produce the web display files into `web/data` (or `--inspect` a geometry). |
 | `pixi run web` | Serve `web/` at http://localhost:8080. |
-| `pixi run geo-cache …` | Build a geometry cache to speed up REve start-up. |
+| `pixi run demo --geometry <file>` | Write a synthetic event and produce its web data. |
 | `pixi run clean` | Remove the build directory. |
-
-### The REve display
-
-```
-pixi run sc --geometry files/ship_geometry.db --data files/llp_display.root \
-            --view views/default.toml --event 16
-```
-
-Key flags: `--geometry <db|gdml>`, `--data <root>`, `--view <toml>`, `--event <i>`,
-`--ntuple <name>`, `--scale <f>`, `--logo <dir>`, `--geo-cache <prefix>`.
 
 ### The web display
 
@@ -95,8 +86,8 @@ To find where subsystems sit in z (so you can set region windows), dump the
 geometry without any data file:
 
 ```
-pixi run sc --geometry files/ship_geometry.db --inspect 4
-pixi run sc --geometry files/ship_geometry.db --inspect 6 --inspect-match "*snd*"
+pixi run web-data --geometry files/ship_geometry.db --inspect 4
+pixi run web-data --geometry files/ship_geometry.db --inspect 6 --inspect-match "*snd*"
 ```
 
 `--inspect [depth]` prints each volume name aggregated with its count and z
@@ -116,12 +107,11 @@ the file's `<structure>` section.
 
 ## 4. The view configuration (`views/*.toml`)
 
-The view config drives the REve display and seeds the web producer. Globals:
+The view config drives the web producer. Globals:
 
 - `hit_scale` — mm → scene-unit scale.
 - `ntuple` — RNTuple name (default `events`).
-- `scan_depth` / `region_depth` — how deep the name-scan and region walks go.
-- `region_exclude` — volume patterns dropped from region walks.
+- `region_exclude` — volume patterns dropped from the geometry walk.
 
 ### `[geometry]`
 
@@ -140,24 +130,20 @@ vertex (the first MC particle with a mother).
 
 ### `[[region]]` — zoom views
 
-Each region is a windowed sub-view. Selection is **per axis** and independent of
-the camera:
+Each region becomes a zoom panel in the web frontend:
 
-- `xmin`/`xmax`, `ymin`/`ymax`, `zmin`/`zmax` — any subset; a volume/hit is kept
-  only if inside every axis window that is set.
-- `match` — derive a z window by volume name instead of hardcoding it.
+- `name`, `title` — the panel's label.
+- `xmin`/`xmax`, `ymin`/`ymax`, `zmin`/`zmax` — any subset; the panel shows only
+  what is inside every axis window that is set. A region needs at least one
+  window to be emitted.
 - `camera` — `"side"`/`"xz"` (looking along y), `"front"`/`"xy"` (along z,
-  beam's-eye), `"top"`/`"xy0"`, `"3d"`. Raw ROOT enum names also accepted.
-- `exclude`/`include` — drop/restrict volumes in THIS view only.
-- `max_shapes`, `max_transparency`, `margin_frac`.
-- `recenter` (+ `offset_x/y/z`) — centre the region on its window so the camera
-  frames it (Eve7 auto-fits about the origin).
-- `hit_marker_size`, `draw_decay`, `decay_clip`, `decay_marker_size` — per-view
-  event styling.
+  beam's-eye), `"top"`/`"xy0"`, `"3d"`.
+- `panel_x`/`panel_y`/`panel_w`/`panel_h` — the panel's initial placement.
 
-Camera and window are independent: a side view is normally a z slab, a front
-view an x or y slab. A mismatch is a warning, not an error — whatever windows
-you supplied are used, z preferred.
+Keys left over from the removed REve display (`match`, per-region `include`/
+`exclude`, `max_shapes`, `max_transparency`, `margin_frac`, `recenter`,
+`offset_x/y/z`, the per-region hit/decay styling, `scan_depth`, `region_depth`)
+are still accepted but have no effect.
 
 ---
 
@@ -225,12 +211,12 @@ Detector colour comes from the producer; hit/vertex colours are set in
 
 ## 6. GDML geometry
 
-Every tool that takes `--geometry` (`sc`, `web-data`, `geo-cache`, `demo`)
-accepts a GDML file as well as a GeoModel `.db`:
+Every tool that takes `--geometry` (`web-data`, including `--inspect`, and
+`demo`) accepts a GDML file as well as a GeoModel `.db`:
 
 ```
-pixi run sc --geometry files/ship_geometry.gdml --data files/llp_display.root \
-            --view views/default.toml
+pixi run web-data --geometry files/ship_geometry.gdml --data files/llp_display.root \
+                  --view views/default.toml
 ```
 
 - **Format choice.** A `.gdml` extension selects GDML and `.db` / `.sqlite`
@@ -238,8 +224,8 @@ pixi run sc --geometry files/ship_geometry.gdml --data files/llp_display.root \
   vs an XML/GDML document), so e.g. `detector.xml` works. Bare filenames resolve
   exactly like `.db` files: CWD first, then `$SHIPGEOMETRY_ROOT/share/geometry/`.
 - **Parsing.** ROOT's `TGDMLParse` builds a TGeo tree once per run; the result
-  is cached, so the display's several passes (main, name scan, regions) parse
-  the file only once. An existing `gGeoManager` is left untouched.
+  is cached, so a tool that walks it more than once parses the file only once.
+  An existing `gGeoManager` (and `gGeoIdentity`) is left untouched.
 - **Units.** GDML lengths are converted to millimetres before anything is
   emitted, so hits (mm on disk) and geometry line up exactly as with a `.db`.
   Give lengths explicit `lunit`/`unit` attributes (Geant4 exports always do):
@@ -249,39 +235,24 @@ pixi run sc --geometry files/ship_geometry.gdml --data files/llp_display.root \
   suffix is stripped by ROOT). Names generally differ from the GeoModel ones,
   so run `--inspect` and adapt the view config to the file you load.
 - **Assemblies.** An `<assembly>` has no solid of its own, so it is never drawn;
-  the walk passes through it. If an assembly matches `include` (or a region's
-  `match`), its children count as matched — the assembly acts as a subsystem
-  envelope. `--inspect` and region `match` report assemblies with the z span of
-  their contents. An assembly does not count as a level for `max_depth` (or
+  the walk passes through it. If an assembly matches `include`, its children
+  count as matched — the assembly acts as a subsystem envelope. `--inspect`
+  reports assemblies with the z span of their contents. An assembly does not count as a level for `max_depth` (or
   `--inspect`'s depth): its children sit at the assembly's own depth, so a
   subsystem grouped in an assembly is not lost at the depth limit.
 - **Shapes.** All TGeo solids GDML produces are supported, including booleans,
   polycones/polyhedra, extruded solids, ellipsoids and elliptical cones. Rarer
   ones (tessellated, twisted) are drawn through a scaled wrapper; half-spaces
   are skipped with a one-line warning.
-- **Cache.** `geo-cache` works on GDML too; replaying a cache never reopens the
-  GDML file.
+- **Scaled booleans.** A `<scaledSolid>` around a boolean is folded into the
+  boolean (operands and their placements scaled), so it meshes like any other.
+  Two cases can't be folded and are skipped with a one-line warning: a negative
+  (mirroring) scale, and a non-uniform scale on a boolean whose operand is
+  rotated off the axes.
 
 ---
 
-## 7. The geometry cache
-
-Reading a ~1M-volume `.db` (or a large GDML file) takes seconds on every launch. The cache converts it
-once to a ROOT file the display loads quickly:
-
-```
-pixi run geo-cache --geometry files/ship_geometry.db --view views/default.toml
-pixi run sc --geo-cache geocache --geometry files/ship_geometry.db \
-            --data files/llp_display.root --view views/default.toml
-```
-
-`geo-cache` writes `geocache.main.root` (envelopes) and `geocache.region.root`
-(deep walk). With `--geo-cache`, the display skips the GeoModel/GDML read
-entirely.
-
----
-
-## 8. Versioning
+## 7. Versioning
 
 The version lives in the `VERSION` text file at the repo root, mirrored in
 `pixi.toml` (`[workspace] version`, per the ShipSoft pixi convention, readable
@@ -292,7 +263,7 @@ when publishing).
 
 ---
 
-## 9. Troubleshooting
+## 8. Troubleshooting
 
 - **Web page shows chrome but no 3D** — check the browser console (F12). A
   blocked three.js CDN import (locked-down network) is the usual cause; vendor
@@ -304,5 +275,3 @@ when publishing).
   also check the file gives explicit length units.
 - **GDML loads but nothing is drawn** — the view config's `include` patterns
   are probably GeoModel names. Run `--inspect` on the GDML file and adjust.
-- **REve right-click menu empty** — the navigator dictionary must be compiled
-  into the executable, not the static library (see `CMakeLists.txt`).
