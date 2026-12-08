@@ -384,6 +384,24 @@ async function gotoEvent(i) {
 // toolbar
 $("prev").addEventListener("click", () => gotoEvent(current - 1));
 $("next").addEventListener("click", () => gotoEvent(current + 1));
+
+const gotoBtn = $("goto");
+if (gotoBtn) {
+  gotoBtn.addEventListener("click", () => {
+    const maxEvent = data.nEvents - 1;
+    if (maxEvent < 0) return;
+
+    const input = prompt(`Enter event number (0 - ${maxEvent}):`, current);
+    if (input === null) return;
+
+    const targetEvent = parseInt(input, 10);
+    if (!isNaN(targetEvent) && targetEvent >= 0 && targetEvent <= maxEvent) {
+      gotoEvent(targetEvent);
+    } else {
+      alert(`Please enter a valid number between 0 and ${maxEvent}.`);
+    }
+  });
+}
 // --- colour schemes --------------------------------------------------------
 let schemeGeometry = null;   // active detector palette (array of hex), or null
 function hexToInt(hex) { return parseInt(hex.replace("#", ""), 16) || 0; }

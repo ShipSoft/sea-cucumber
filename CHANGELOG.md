@@ -4,6 +4,7 @@
 
 ## [0.1.0] - unreleased
 ### Added
+- Added GoTo button to display any event from 0 to maxEvent
 - Standalone REve event display reading the official SHiP data model (RNTuple)
   and GeoModel `.db` geometry.
 - `IEventSource` / `RNTupleEventSource`: tolerant reader of the `events` ntuple
