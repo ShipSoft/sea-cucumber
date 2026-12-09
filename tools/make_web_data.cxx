@@ -312,7 +312,7 @@ int main(int argc, char* argv[]) {
         std::cout << "[make_web_data] geometry.json: " << nMesh << " meshes (" << nSkipped
                   << " empty/skipped)\n";
     }
-    std::int64_t nEv = 0;  // need to initalize nevents even if no file is present
+    std::int64_t nEv = 0;  // need to initialize nevents even if no file is present
     if (!dataFile.empty()) {
         // --- events -------------------------------------------------------------
         SHiP::display::RNTupleEventSource source(dataFile, view.ntuple);
