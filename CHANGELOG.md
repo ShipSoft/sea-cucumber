@@ -4,6 +4,7 @@
 
 ## [0.1.0] - unreleased
 ### Added
+- Launch web_data with only geometry or data option provided
 - Standalone REve event display reading the official SHiP data model (RNTuple)
   and GeoModel `.db` geometry.
 - `IEventSource` / `RNTupleEventSource`: tolerant reader of the `events` ntuple
