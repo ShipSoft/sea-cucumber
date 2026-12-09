@@ -376,7 +376,6 @@ async function gotoEvent(evId) {
   lastEvent = ev;
   floats.forEach((f) => f.panel.setEvent(ev, scale, f.win || null));
 
-  $("evNum").textContent = String(ev.event ?? current);
   $("nHits").textContent = String((ev.hits || []).length);
   if (ev.hits && ev.hits.length) {
     let lo = Infinity, hi = -Infinity;
@@ -385,6 +384,7 @@ async function gotoEvent(evId) {
   } else {
     $("zRange").textContent = "–";
   }
+  $("evNum").value = String(ev.event ?? current); // updates the <input>
 }
 
 
@@ -401,26 +401,50 @@ function stepEvent(delta) {
 $("prev").addEventListener("click", () => stepEvent(-1));
 $("next").addEventListener("click", () => stepEvent(+1));
 
-$("goto").addEventListener("click", () => {
+const evInput = $("evNum");
+
+function commitEventInput() {
   const maxEvent = data.nEvents - 1;
   if (maxEvent < 0) return;
 
-  const input = prompt(`Enter event number (0 - ${maxEvent}):`, current);
-  if (input === null) return;
+  const raw = evInput.value.trim();
+  const targetEvent = parseInt(raw, 10);
 
-  const targetEvent = parseInt(input, 10);
+  // Revert silently if unchanged or empty
+  if (raw === "" || targetEvent === current) {
+    evInput.value = String(current);
+    return;
+  }
+
   if (isNaN(targetEvent) || targetEvent < 0 || targetEvent > maxEvent) {
-    alert(`Error: insert a valid number between 0 and ${maxEvent}.`);
+    setStatus(`Invalid event: enter a number between 0 and ${maxEvent}.`);
+    evInput.value = String(current);
     return;
   }
 
   if (!data.events.includes(targetEvent)) {
-    alert(`Error: event ${targetEvent} unavailable in exported data.`);
+    setStatus(`Event ${targetEvent} is not available in exported data.`);
+    evInput.value = String(current);
     return;
   }
 
+  setStatus("");
   gotoEvent(targetEvent);
+}
+
+evInput.addEventListener("focus", () => evInput.select());
+
+evInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    evInput.blur(); // triggers "change" / commits cleanly
+  } else if (e.key === "Escape") {
+    evInput.value = String(current);
+    evInput.blur();
+  }
 });
+
+evInput.addEventListener("change", commitEventInput);
 // --- colour schemes --------------------------------------------------------
 let schemeGeometry = null;   // active detector palette (array of hex), or null
 function hexToInt(hex) { return parseInt(hex.replace("#", ""), 16) || 0; }
