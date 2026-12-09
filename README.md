@@ -130,6 +130,8 @@ via `include`/`exclude` regexes to keep both viewers responsive.
 
 ## Documentation
 
+- [sea-cucumber page](https://shipsoft.github.io/Documentation/sea-cucumber/) of the SHiP software documentation —
+  building and running the viewers.
 - [docs/MANUAL.md](docs/MANUAL.md) — full user and developer reference.
 - [docs/RELEASING.md](docs/RELEASING.md) — versioning and changelog workflow.
 
