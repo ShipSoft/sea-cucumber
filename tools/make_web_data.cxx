@@ -312,7 +312,7 @@ int main(int argc, char* argv[]) {
     std::cout << "[make_web_data] geometry.json: " << nMesh << " meshes (" << nSkipped
               << " empty/skipped)\n";
 
-// --- events -------------------------------------------------------------
+    // --- events -------------------------------------------------------------
     SHiP::display::RNTupleEventSource source(dataFile, view.ntuple);
     const std::int64_t nEv = source.numEvents();
     std::int64_t lo = 0, hi = nEv;
@@ -373,7 +373,7 @@ int main(int argc, char* argv[]) {
     }
     mj << ",\"geometry\":\"geometry.json\","
        << "\"unit_mm_per_scene\":1000,\"ui\":{\"font_scale\":" << view.ui_font_scale;
-       
+
     if (view.ui_sidebar_width > 0) mj << ",\"sidebar_width\":" << view.ui_sidebar_width;
     if (!view.ui_color_scheme.empty())
         mj << ",\"color_scheme\":\"" << jsonEscape(view.ui_color_scheme) << "\"";
