@@ -20,8 +20,9 @@
 //  frontend scales mm -> scene units itself (manifest.unit_mm_per_scene).
 //
 //  Usage:
-//    make_web_data --geometry ship.db --data events.root [--view v.toml]
+//    make_web_data [--geometry ship.db] [--data events.root] [--view v.toml]
 //                  [--out web/data] [--events all|<i>]
+//  At least one of --geometry and --data is required
 // =============================================================================
 
 #include <TBuffer3D.h>
@@ -31,6 +32,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -205,15 +207,21 @@ int main(int argc, char* argv[]) {
         else if (a == "--max-shapes")
             webMaxShapes = static_cast<std::size_t>(std::stoll(nxt()));
         else if (a == "-h" || a == "--help") {
-            std::cout << "Usage: make_web_data --geometry ship.db --data events.root "
+            std::cout << "Usage: make_web_data [--geometry ship.db] [--data events.root] "
                          "[--view v.toml] [--out web/data] [--events all|<i>] "
                          "[--depth 4] [--max-shapes 20000]\n";
+            std::cout << "At least one of --geometry and --data is required\n";
             return 0;
         }
     }
     if (geometry.empty() && dataFile.empty()) {
-        std::cerr << "error: --geometry or --data are required\n";
+        std::cerr << "error: at least one of --geometry and --data is required\n";
         return 2;
+    }
+    if (geometry.empty() and
+        !std::filesystem::exists(std::filesystem::path(outDir) / ("geometry.json"))) {
+        std::cerr << "warning: launching a data-only run without a geometry file. Please launch a "
+                     "geometry run before pixi run web.";
     }
 
     const SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile);
@@ -356,6 +364,11 @@ int main(int argc, char* argv[]) {
             ++written;
         }
         std::cout << "[make_web_data] wrote " << written << " event file(s)\n";
+    } else {
+        // Geometry-only run: keep events produced by an earlier run visible.
+        while (std::filesystem::exists(std::filesystem::path(outDir) /
+                                       ("event_" + std::to_string(nEv) + ".json")))
+            ++nEv;
     }
     // --- manifest.json ------------------------------------------------------
     // Include the region definitions so the web client can build the three zoom

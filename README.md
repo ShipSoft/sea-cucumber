@@ -64,6 +64,14 @@ floating views you create and shape interactively — draw a region on a view to
 open it as a zoom, resize/stack/lock views, recolour borders, and save or load
 the whole layout. See the [manual](docs/MANUAL.md) for the full interface.
 
+It is possible to launch data-only runs and geometry-only runs:
+
+```
+pixi run web-data --geometry ship_geometry.db --view views/default.toml
+pixi run web-data --data output.root
+```
+Please make sure matching geometry and data files are present before launching `pixi run web`.
+
 ## Run — ROOT REve display
 
 ```
