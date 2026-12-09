@@ -355,10 +355,16 @@ let hitSize = 4;   // hit marker size (px), set from the sidebar
 
 const main = new Panel("view-main");
 
-async function gotoEvent(i) {
-  const n = data.nEvents;
-  if (n <= 0) return;
-  current = ((i % n) + n) % n;
+// gotoEvent
+async function gotoEvent(evId) {
+  const list = data.events;
+  if (!list || list.length === 0) return;
+  if (!list.includes(evId)) {
+    setStatus(`Evento ${evId} non disponibile.`);
+    return;
+  }
+
+  current = evId;
   let ev;
   try {
     ev = await data.loadEvent(current);
@@ -381,27 +387,40 @@ async function gotoEvent(i) {
   }
 }
 
-// toolbar
-$("prev").addEventListener("click", () => gotoEvent(current - 1));
-$("next").addEventListener("click", () => gotoEvent(current + 1));
 
-const gotoBtn = $("goto");
-if (gotoBtn) {
-  gotoBtn.addEventListener("click", () => {
-    const maxEvent = data.nEvents - 1;
-    if (maxEvent < 0) return;
-
-    const input = prompt(`Enter event number (0 - ${maxEvent}):`, current);
-    if (input === null) return;
-
-    const targetEvent = parseInt(input, 10);
-    if (!isNaN(targetEvent) && targetEvent >= 0 && targetEvent <= maxEvent) {
-      gotoEvent(targetEvent);
-    } else {
-      alert(`Please enter a valid number between 0 and ${maxEvent}.`);
-    }
-  });
+// Helper to move +1 o -1 among available events
+function stepEvent(delta) {
+  const list = data.events;
+  if (!list || list.length === 0) return;
+  const idx = list.indexOf(current);
+  const nextIdx = idx === -1 ? 0 : (((idx + delta) % list.length) + list.length) % list.length;
+  gotoEvent(list[nextIdx]);
 }
+
+// Toolbar
+$("prev").addEventListener("click", () => stepEvent(-1));
+$("next").addEventListener("click", () => stepEvent(+1));
+
+$("goto").addEventListener("click", () => {
+  const maxEvent = data.nEvents - 1;
+  if (maxEvent < 0) return;
+
+  const input = prompt(`Enter event number (0 - ${maxEvent}):`, current);
+  if (input === null) return;
+
+  const targetEvent = parseInt(input, 10);
+  if (isNaN(targetEvent) || targetEvent < 0 || targetEvent > maxEvent) {
+    alert(`Error: insert a valid number between 0 and ${maxEvent}.`);
+    return;
+  }
+
+  if (!data.events.includes(targetEvent)) {
+    alert(`Error: event ${targetEvent} unavailable in exported data.`);
+    return;
+  }
+
+  gotoEvent(targetEvent);
+});
 // --- colour schemes --------------------------------------------------------
 let schemeGeometry = null;   // active detector palette (array of hex), or null
 function hexToInt(hex) { return parseInt(hex.replace("#", ""), 16) || 0; }
@@ -566,8 +585,8 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
   const t = () => (selectedView ? selectedView.panel : main);
   switch (e.key) {
-    case "ArrowLeft":  gotoEvent(current - 1); break;
-    case "ArrowRight": gotoEvent(current + 1); break;
+    case "ArrowLeft":  stepEvent(-1); break;
+    case "ArrowRight": stepEvent(+1); break;
     case "n": createFloatingView(); break;
     case "3": t().frame("3d"); break;
     case "s": t().frame("side"); break;
@@ -1240,7 +1259,9 @@ function tick() {
     main.frame("3d");
     document.querySelector('[data-cam="3d"]').classList.add("is-active");
 
-    await gotoEvent(0);
+    if (data.events.length > 0) {
+      await gotoEvent(data.events[0]);
+    }
 
     // Build the region views from the manifest, which the producer fills from
     // views/default.toml (model A: the TOML is the single source of the web

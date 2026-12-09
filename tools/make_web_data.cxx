@@ -312,7 +312,7 @@ int main(int argc, char* argv[]) {
     std::cout << "[make_web_data] geometry.json: " << nMesh << " meshes (" << nSkipped
               << " empty/skipped)\n";
 
-    // --- events -------------------------------------------------------------
+// --- events -------------------------------------------------------------
     SHiP::display::RNTupleEventSource source(dataFile, view.ntuple);
     const std::int64_t nEv = source.numEvents();
     std::int64_t lo = 0, hi = nEv;
@@ -321,7 +321,7 @@ int main(int argc, char* argv[]) {
         lo = one;
         hi = one + 1;
     }
-    std::int64_t written = 0;
+    std::vector<std::int64_t> writtenEvents;
     for (std::int64_t i = lo; i < hi && i < nEv; ++i) {
         if (!source.loadEvent(i)) continue;
         const std::string ep = outDir + "/event_" + std::to_string(i) + ".json";
@@ -351,9 +351,9 @@ int main(int argc, char* argv[]) {
             }
         }
         ej << "}\n";
-        ++written;
+        writtenEvents.push_back(i);
     }
-    std::cout << "[make_web_data] wrote " << written << " event file(s)\n";
+    std::cout << "[make_web_data] wrote " << writtenEvents.size() << " event file(s)\n";
 
     // --- manifest.json ------------------------------------------------------
     // Include the region definitions so the web client can build the three zoom
@@ -362,8 +362,18 @@ int main(int argc, char* argv[]) {
     // need the geometry scan and are left for the client to ignore for now.
     const std::string mp = outDir + "/manifest.json";
     std::ofstream mj(mp);
-    mj << "{\"nEvents\":" << nEv << ",\"geometry\":\"geometry.json\","
+    mj << "{\"nEvents\":" << nEv;
+    if (eventsArg != "all" || writtenEvents.size() != static_cast<std::size_t>(nEv)) {
+        mj << ",\"events\":[";
+        for (std::size_t idx = 0; idx < writtenEvents.size(); ++idx) {
+            if (idx > 0) mj << ",";
+            mj << writtenEvents[idx];
+        }
+        mj << "]";
+    }
+    mj << ",\"geometry\":\"geometry.json\","
        << "\"unit_mm_per_scene\":1000,\"ui\":{\"font_scale\":" << view.ui_font_scale;
+       
     if (view.ui_sidebar_width > 0) mj << ",\"sidebar_width\":" << view.ui_sidebar_width;
     if (!view.ui_color_scheme.empty())
         mj << ",\"color_scheme\":\"" << jsonEscape(view.ui_color_scheme) << "\"";

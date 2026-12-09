@@ -45,11 +45,18 @@ export class DataSource {
 
   async loadManifest() {
     this.manifest = await getJSON(this.base + "manifest.json");
+    this.manifest.events = Array.isArray(this.manifest.events)
+    ? this.manifest.events
+    : Array.from({ length: this.manifest.nEvents }, (_, i) => i);
     return this.manifest;
   }
 
   get nEvents() {
     return this.manifest ? this.manifest.nEvents | 0 : 0;
+  }
+
+  get events() {
+    return (this.manifest && this.manifest.events) || [];
   }
 
   // mm per scene unit; we render in metres by default so a ~100 m detector maps
