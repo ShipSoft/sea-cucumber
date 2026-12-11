@@ -409,7 +409,7 @@ function commitEventInput() {
   if (maxEvent < 0) return;
 
   const raw = evInput.value.trim();
-  const targetEvent = parseInt(raw, 10);
+  const targetEvent = /^\d+$/.test(raw) ? Number(raw) : NaN;
 
   // Revert silently if unchanged or empty
   if (raw === "" || targetEvent === current) {
