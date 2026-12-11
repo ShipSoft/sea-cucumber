@@ -355,12 +355,12 @@ let hitSize = 4;   // hit marker size (px), set from the sidebar
 
 const main = new Panel("view-main");
 
-// gotoEvent
+// Function to display hits from one event
 async function gotoEvent(evId) {
   const list = data.events;
   if (!list || list.length === 0) return;
   if (!list.includes(evId)) {
-    setStatus(`Evento ${evId} non disponibile.`);
+    setStatus(`Event ${evId} unavailable.`);
     return;
   }
 
@@ -388,7 +388,7 @@ async function gotoEvent(evId) {
 }
 
 
-// Helper to move +1 o -1 among available events
+// Step function to display following or precedent event number, according to delta
 function stepEvent(delta) {
   const list = data.events;
   if (!list || list.length === 0) return;
@@ -418,12 +418,6 @@ function commitEventInput() {
 
   if (isNaN(targetEvent) || targetEvent < 0 || targetEvent > maxEvent) {
     setStatus(`Invalid event: enter a number between 0 and ${maxEvent}.`);
-    evInput.value = String(current);
-    return;
-  }
-
-  if (!data.events.includes(targetEvent)) {
-    setStatus(`Event ${targetEvent} is not available in exported data.`);
     evInput.value = String(current);
     return;
   }

@@ -9,7 +9,8 @@
 //
 //   manifest.json
 //     { "nEvents": 20, "geometry": "geometry.json", "unit_mm_per_scene": 1000 }
-//       nEvents           number of event_<i>.json files available
+//       nEvents           total number of event_<i>.json files in the source file
+//       events            array of available event numbers (optional)
 //       geometry          filename of the geometry mesh file
 //       unit_mm_per_scene optional; mm per scene unit (default 1000, i.e. we
 //                         render in metres so coordinates stay GPU-friendly)

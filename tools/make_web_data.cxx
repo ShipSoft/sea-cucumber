@@ -11,7 +11,7 @@
 //    geometry.json   tessellated meshes (vertices + triangle indices), colours
 //                    and transparency resolved exactly as the REve path does
 //    event_<i>.json  one file per event: hits (+ energy, pdg) and truth vertex
-//    manifest.json   { nEvents, geometry, unit_mm_per_scene }
+//    manifest.json   { nEvents, [events], geometry, unit_mm_per_scene }
 //
 //  Tessellation: every TGeoShape can produce a triangle mesh through ROOT's
 //  TBuffer3D (the same buffer the OpenGL viewer uses), so booleans, pcons, etc.

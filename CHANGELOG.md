@@ -1,10 +1,10 @@
 <!-- SPDX-FileCopyrightText: CERN for the benefit of the SHiP Collaboration -->
 <!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
 # Changelog
-
+## Unreleased
+- Jump to any exported event by typing its number into the event counter.
 ## [0.1.0] - unreleased
 ### Added
-- Added GoTo button to display any event from 0 to maxEvent
 - Standalone REve event display reading the official SHiP data model (RNTuple)
   and GeoModel `.db` geometry.
 - `IEventSource` / `RNTupleEventSource`: tolerant reader of the `events` ntuple
