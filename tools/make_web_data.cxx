@@ -20,8 +20,9 @@
 //  frontend scales mm -> scene units itself (manifest.unit_mm_per_scene).
 //
 //  Usage:
-//    make_web_data --geometry ship.db --data events.root [--view v.toml]
+//    make_web_data [--geometry ship.db] [--data events.root] [--view v.toml]
 //                  [--out web/data] [--events all|<i>]
+//  At least one of --geometry and --data is required
 // =============================================================================
 
 #include <TBuffer3D.h>
@@ -31,6 +32,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -205,15 +207,21 @@ int main(int argc, char* argv[]) {
         else if (a == "--max-shapes")
             webMaxShapes = static_cast<std::size_t>(std::stoll(nxt()));
         else if (a == "-h" || a == "--help") {
-            std::cout << "Usage: make_web_data --geometry ship.db --data events.root "
+            std::cout << "Usage: make_web_data [--geometry ship.db] [--data events.root] "
                          "[--view v.toml] [--out web/data] [--events all|<i>] "
                          "[--depth 4] [--max-shapes 20000]\n";
+            std::cout << "At least one of --geometry and --data is required\n";
             return 0;
         }
     }
-    if (geometry.empty() || dataFile.empty()) {
-        std::cerr << "error: --geometry and --data are required\n";
+    if (geometry.empty() && dataFile.empty()) {
+        std::cerr << "error: at least one of --geometry and --data is required\n";
         return 2;
+    }
+    if (geometry.empty() and
+        !std::filesystem::exists(std::filesystem::path(outDir) / ("geometry.json"))) {
+        std::cerr << "warning: launching a data-only run without a geometry file. Please launch a "
+                     "geometry run before pixi run web.";
     }
 
     const SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile);
@@ -245,116 +253,123 @@ int main(int argc, char* argv[]) {
         std::cerr << "error: cannot create output dir '" << outDir << "'\n";
         return 1;
     }
+    if (!geometry.empty()) {
+        // --- geometry.json ------------------------------------------------------
+        // Walk exactly as the display's main pass does (envelopes), honouring the
+        // view's geometry include/exclude/depth so the browser shows the same set.
+        // Walk deeper than the REve "envelope" pass: for the web view we want real
+        // detector geometry, not just the outer shells. Descend past envelopes
+        // (stop_at_match = false) to a bounded depth, drop the big cavern/world
+        // shells, and cap the shape count so the JSON stays a sane size.
+        SHiP::display::GeoLoadOptions opt;
+        opt.include = view.geometry.include;
+        opt.exclude = view.geometry.exclude;
+        if (view.has_region_exclude)
+            opt.exclude.insert(opt.exclude.end(), view.region_exclude.begin(),
+                               view.region_exclude.end());
+        opt.exclude.insert(opt.exclude.end(), {"Cavern", "World", "Rock", "Hall"});
+        opt.max_depth = webDepth;
+        opt.stop_at_match = false;
+        opt.max_shapes = webMaxShapes;
+        opt.length_scale = 1.0;  // emit native millimetres; the frontend scales
 
-    // --- geometry.json ------------------------------------------------------
-    // Walk exactly as the display's main pass does (envelopes), honouring the
-    // view's geometry include/exclude/depth so the browser shows the same set.
-    // Walk deeper than the REve "envelope" pass: for the web view we want real
-    // detector geometry, not just the outer shells. Descend past envelopes
-    // (stop_at_match = false) to a bounded depth, drop the big cavern/world
-    // shells, and cap the shape count so the JSON stays a sane size.
-    SHiP::display::GeoLoadOptions opt;
-    opt.include = view.geometry.include;
-    opt.exclude = view.geometry.exclude;
-    if (view.has_region_exclude)
-        opt.exclude.insert(opt.exclude.end(), view.region_exclude.begin(),
-                           view.region_exclude.end());
-    opt.exclude.insert(opt.exclude.end(), {"Cavern", "World", "Rock", "Hall"});
-    opt.max_depth = webDepth;
-    opt.stop_at_match = false;
-    opt.max_shapes = webMaxShapes;
-    opt.length_scale = 1.0;  // emit native millimetres; the frontend scales
-
-    const std::string geoPath = outDir + "/geometry.json";
-    std::ofstream gj(geoPath);
-    if (!gj) {
-        std::cerr << "error: cannot write '" << geoPath << "'\n";
-        return 1;
-    }
-    gj << "{\"meshes\":[\n";
-    std::size_t nMesh = 0, nSkipped = 0;
-    bool firstMesh = true;
-    try {
-        SHiP::display::GeoModelGeometrySource src(geometry, opt);
-        src.provide([&](const std::string& name, TGeoShape* shape, const TGeoHMatrix& g, int) {
-            // Colour: an explicit per-volume match colour from the config wins;
-            // otherwise pick from a curated palette by hashing the name. It is
-            // blue-dominant (six blues) with a cream and a muted purple worked
-            // in for variety, and deliberately excludes the bright hit pink
-            // (#C64284) so hits stay clearly visible against the geometry.
-            static const char* kPalette[] = {"#0A1F44", "#12305F", "#20428A", "#3A6BBF",
-                                             "#6E97D6", "#A9C4E8", "#E8CFA0", "#7A6A9E"};
-            const std::string matched = view.colorForVolume(name);
-            std::string color = matched;
-            if (matched == view.geometry.default_color) {
-                std::size_t h = 1469598103934665603ull;  // FNV-1a over the name
-                for (char c : name) {
-                    h ^= static_cast<unsigned char>(c);
-                    h *= 1099511628211ull;
+        const std::string geoPath = outDir + "/geometry.json";
+        std::ofstream gj(geoPath);
+        if (!gj) {
+            std::cerr << "error: cannot write '" << geoPath << "'\n";
+            return 1;
+        }
+        gj << "{\"meshes\":[\n";
+        std::size_t nMesh = 0, nSkipped = 0;
+        bool firstMesh = true;
+        try {
+            SHiP::display::GeoModelGeometrySource src(geometry, opt);
+            src.provide([&](const std::string& name, TGeoShape* shape, const TGeoHMatrix& g, int) {
+                // Colour: an explicit per-volume match colour from the config wins;
+                // otherwise pick from a curated palette by hashing the name. It is
+                // blue-dominant (six blues) with a cream and a muted purple worked
+                // in for variety, and deliberately excludes the bright hit pink
+                // (#C64284) so hits stay clearly visible against the geometry.
+                static const char* kPalette[] = {"#0A1F44", "#12305F", "#20428A", "#3A6BBF",
+                                                 "#6E97D6", "#A9C4E8", "#E8CFA0", "#7A6A9E"};
+                const std::string matched = view.colorForVolume(name);
+                std::string color = matched;
+                if (matched == view.geometry.default_color) {
+                    std::size_t h = 1469598103934665603ull;  // FNV-1a over the name
+                    for (char c : name) {
+                        h ^= static_cast<unsigned char>(c);
+                        h *= 1099511628211ull;
+                    }
+                    color = kPalette[h % (sizeof(kPalette) / sizeof(kPalette[0]))];
                 }
-                color = kPalette[h % (sizeof(kPalette) / sizeof(kPalette[0]))];
-            }
-            const int transp = view.transparencyForVolume(name);
-            if (writeMesh(gj, name, shape, g, color, transp, firstMesh)) {
-                firstMesh = false;
-                ++nMesh;
-            } else {
-                ++nSkipped;
-            }
-            delete shape;  // emit contract transfers ownership to us here
-        });
-    } catch (const std::exception& e) {
-        std::cerr << "error: geometry walk failed: " << e.what() << "\n";
-        return 1;
-    }
-    gj << "\n]}\n";
-    gj.close();
-    std::cout << "[make_web_data] geometry.json: " << nMesh << " meshes (" << nSkipped
-              << " empty/skipped)\n";
-
-    // --- events -------------------------------------------------------------
-    SHiP::display::RNTupleEventSource source(dataFile, view.ntuple);
-    const std::int64_t nEv = source.numEvents();
-    std::int64_t lo = 0, hi = nEv;
-    if (eventsArg != "all") {
-        const std::int64_t one = std::stoll(eventsArg);
-        lo = one;
-        hi = one + 1;
-    }
-    std::int64_t written = 0;
-    for (std::int64_t i = lo; i < hi && i < nEv; ++i) {
-        if (!source.loadEvent(i)) continue;
-        const std::string ep = outDir + "/event_" + std::to_string(i) + ".json";
-        std::ofstream ej(ep);
-        if (!ej) {
-            std::cerr << "warning: cannot write '" << ep << "'\n";
-            continue;
+                const int transp = view.transparencyForVolume(name);
+                if (writeMesh(gj, name, shape, g, color, transp, firstMesh)) {
+                    firstMesh = false;
+                    ++nMesh;
+                } else {
+                    ++nSkipped;
+                }
+                delete shape;  // emit contract transfers ownership to us here
+            });
+        } catch (const std::exception& e) {
+            std::cerr << "error: geometry walk failed: " << e.what() << "\n";
+            return 1;
         }
-        ej << "{\"event\":" << i << ",\"hits\":[";
-        const auto& hits = source.hits();
-        for (std::size_t h = 0; h < hits.size(); ++h) {
-            const auto& sh = hits[h];
-            if (h) ej << ',';
-            ej << "{\"x\":" << sh.position[0] << ",\"y\":" << sh.position[1]
-               << ",\"z\":" << sh.position[2] << ",\"e\":" << sh.energy_deposit
-               << ",\"pdg\":" << sh.pdg_code << "}";
-        }
-        ej << "]";
-
-        // Truth decay vertex: first MC particle that has a mother.
-        const auto& mc = source.mcParticles();
-        for (const auto& p : mc) {
-            if (p.mother_id >= 0) {
-                ej << ",\"vertex\":{\"x\":" << p.vertex[0] << ",\"y\":" << p.vertex[1]
-                   << ",\"z\":" << p.vertex[2] << "}";
-                break;
-            }
-        }
-        ej << "}\n";
-        ++written;
+        gj << "\n]}\n";
+        gj.close();
+        std::cout << "[make_web_data] geometry.json: " << nMesh << " meshes (" << nSkipped
+                  << " empty/skipped)\n";
     }
-    std::cout << "[make_web_data] wrote " << written << " event file(s)\n";
+    std::int64_t nEv = 0;  // need to initialize nevents even if no file is present
+    if (!dataFile.empty()) {
+        // --- events -------------------------------------------------------------
+        SHiP::display::RNTupleEventSource source(dataFile, view.ntuple);
+        nEv = source.numEvents();
+        std::int64_t lo = 0, hi = nEv;
+        if (eventsArg != "all") {
+            const std::int64_t one = std::stoll(eventsArg);
+            lo = one;
+            hi = one + 1;
+        }
+        std::int64_t written = 0;
+        for (std::int64_t i = lo; i < hi && i < nEv; ++i) {
+            if (!source.loadEvent(i)) continue;
+            const std::string ep = outDir + "/event_" + std::to_string(i) + ".json";
+            std::ofstream ej(ep);
+            if (!ej) {
+                std::cerr << "warning: cannot write '" << ep << "'\n";
+                continue;
+            }
+            ej << "{\"event\":" << i << ",\"hits\":[";
+            const auto& hits = source.hits();
+            for (std::size_t h = 0; h < hits.size(); ++h) {
+                const auto& sh = hits[h];
+                if (h) ej << ',';
+                ej << "{\"x\":" << sh.position[0] << ",\"y\":" << sh.position[1]
+                   << ",\"z\":" << sh.position[2] << ",\"e\":" << sh.energy_deposit
+                   << ",\"pdg\":" << sh.pdg_code << "}";
+            }
+            ej << "]";
 
+            // Truth decay vertex: first MC particle that has a mother.
+            const auto& mc = source.mcParticles();
+            for (const auto& p : mc) {
+                if (p.mother_id >= 0) {
+                    ej << ",\"vertex\":{\"x\":" << p.vertex[0] << ",\"y\":" << p.vertex[1]
+                       << ",\"z\":" << p.vertex[2] << "}";
+                    break;
+                }
+            }
+            ej << "}\n";
+            ++written;
+        }
+        std::cout << "[make_web_data] wrote " << written << " event file(s)\n";
+    } else {
+        // Geometry-only run: keep events produced by an earlier run visible.
+        while (std::filesystem::exists(std::filesystem::path(outDir) /
+                                       ("event_" + std::to_string(nEv) + ".json")))
+            ++nEv;
+    }
     // --- manifest.json ------------------------------------------------------
     // Include the region definitions so the web client can build the three zoom
     // panels (Spectrometer / Calorimeter / SND), mirroring the REve views.
