@@ -367,12 +367,13 @@ async function gotoEvent(evId) {
   current = evId;
   let ev;
   try {
-    ev = await data.loadEvent(current);
-    setStatus("");
+    ev = await data.loadEvent(evId);
   } catch (e) {
-    setStatus(`Event ${current} failed:<br /><code>${e.message}</code>`);
+    setStatus(`Event ${evId} failed:<br /><code>${e.message}</code>`);
+    $("evNum").value = String(current);
     return;
   }
+  current = evId;
   main.setEvent(ev, scale, null);
   lastEvent = ev;
   floats.forEach((f) => f.panel.setEvent(ev, scale, f.win || null));
@@ -385,7 +386,7 @@ async function gotoEvent(evId) {
   } else {
     $("zRange").textContent = "–";
   }
-  $("evNum").value = String(ev.event ?? current); // updates the <input>
+  $("evNum").value = String(current); // updates the <input>
 }
 
 
