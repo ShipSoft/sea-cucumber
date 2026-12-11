@@ -1276,7 +1276,7 @@ function tick() {
     main.setGeometry(computeGeometry(meshes, scale, null));
     main.frame("3d");
     document.querySelector('[data-cam="3d"]').classList.add("is-active");
-
+    if (data.events.length === 0) throw new Error("Empty list of available events in manifest");
     if (data.events.length > 0) {
       await gotoEvent(data.events[0]);
     }
