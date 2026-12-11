@@ -9,7 +9,8 @@
 //
 //   manifest.json
 //     { "nEvents": 20, "geometry": "geometry.json", "unit_mm_per_scene": 1000 }
-//       nEvents           number of event_<i>.json files available
+//       nEvents           total number of event_<i>.json files in the source file
+//       events            array of available event numbers (optional)
 //       geometry          filename of the geometry mesh file
 //       unit_mm_per_scene optional; mm per scene unit (default 1000, i.e. we
 //                         render in metres so coordinates stay GPU-friendly)
@@ -45,11 +46,18 @@ export class DataSource {
 
   async loadManifest() {
     this.manifest = await getJSON(this.base + "manifest.json");
+    this.manifest.events = Array.isArray(this.manifest.events)
+    ? this.manifest.events
+    : Array.from({ length: this.manifest.nEvents }, (_, i) => i);
     return this.manifest;
   }
 
   get nEvents() {
     return this.manifest ? this.manifest.nEvents | 0 : 0;
+  }
+
+  get events() {
+    return (this.manifest && this.manifest.events) || [];
   }
 
   // mm per scene unit; we render in metres by default so a ~100 m detector maps

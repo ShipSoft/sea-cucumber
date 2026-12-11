@@ -355,22 +355,29 @@ let hitSize = 4;   // hit marker size (px), set from the sidebar
 
 const main = new Panel("view-main");
 
-async function gotoEvent(i) {
-  const n = data.nEvents;
-  if (n <= 0) return;
-  current = ((i % n) + n) % n;
-  let ev;
-  try {
-    ev = await data.loadEvent(current);
-  } catch (e) {
-    setStatus(`Event ${current} failed:<br /><code>${e.message}</code>`);
+// Function to display hits from one event
+async function gotoEvent(evId) {
+  const list = data.events;
+  if (!list || list.length === 0) return;
+  if (!list.includes(evId)) {
+    setStatus(`Event ${evId} unavailable.`);
     return;
   }
+
+  current = evId;
+  let ev;
+  try {
+    ev = await data.loadEvent(evId);
+  } catch (e) {
+    setStatus(`Event ${evId} failed:<br /><code>${e.message}</code>`);
+    $("evNum").value = String(current);
+    return;
+  }
+  current = evId;
   main.setEvent(ev, scale, null);
   lastEvent = ev;
   floats.forEach((f) => f.panel.setEvent(ev, scale, f.win || null));
 
-  $("evNum").textContent = String(ev.event ?? current);
   $("nHits").textContent = String((ev.hits || []).length);
   if (ev.hits && ev.hits.length) {
     let lo = Infinity, hi = -Infinity;
@@ -379,11 +386,61 @@ async function gotoEvent(i) {
   } else {
     $("zRange").textContent = "–";
   }
+  $("evNum").value = String(current); // updates the <input>
 }
 
-// toolbar
-$("prev").addEventListener("click", () => gotoEvent(current - 1));
-$("next").addEventListener("click", () => gotoEvent(current + 1));
+
+// Step function to display following or precedent event number, according to delta
+function stepEvent(delta) {
+  const list = data.events;
+  if (!list || list.length === 0) return;
+  const idx = list.indexOf(current);
+  const nextIdx = idx === -1 ? 0 : (((idx + delta) % list.length) + list.length) % list.length;
+  gotoEvent(list[nextIdx]);
+}
+
+// Toolbar
+$("prev").addEventListener("click", () => stepEvent(-1));
+$("next").addEventListener("click", () => stepEvent(+1));
+
+const evInput = $("evNum");
+
+function commitEventInput() {
+  const maxEvent = data.nEvents - 1;
+  if (maxEvent < 0) return;
+
+  const raw = evInput.value.trim();
+  const targetEvent = /^\d+$/.test(raw) ? Number(raw) : NaN;
+
+  // Revert silently if unchanged or empty
+  if (raw === "" || targetEvent === current) {
+    evInput.value = String(current);
+    return;
+  }
+
+  if (isNaN(targetEvent) || targetEvent < 0 || targetEvent > maxEvent) {
+    setStatus(`Invalid event: enter a number between 0 and ${maxEvent}.`);
+    evInput.value = String(current);
+    return;
+  }
+
+  setStatus("");
+  gotoEvent(targetEvent);
+}
+
+evInput.addEventListener("focus", () => evInput.select());
+
+evInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    evInput.blur(); // triggers "change" / commits cleanly
+  } else if (e.key === "Escape") {
+    evInput.value = String(current);
+    evInput.blur();
+  }
+});
+
+evInput.addEventListener("change", commitEventInput);
 // --- colour schemes --------------------------------------------------------
 let schemeGeometry = null;   // active detector palette (array of hex), or null
 function hexToInt(hex) { return parseInt(hex.replace("#", ""), 16) || 0; }
@@ -548,8 +605,8 @@ window.addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey || typing(e)) return;
   const t = () => (selectedView ? selectedView.panel : main);
   switch (e.key) {
-    case "ArrowLeft":  gotoEvent(current - 1); break;
-    case "ArrowRight": gotoEvent(current + 1); break;
+    case "ArrowLeft":  stepEvent(-1); break;
+    case "ArrowRight": stepEvent(+1); break;
     case "n": createFloatingView(); break;
     case "3": t().frame("3d"); break;
     case "s": t().frame("side"); break;
@@ -1221,8 +1278,10 @@ function tick() {
     main.setGeometry(computeGeometry(meshes, scale, null));
     main.frame("3d");
     document.querySelector('[data-cam="3d"]').classList.add("is-active");
-
-    await gotoEvent(0);
+    if (data.events.length === 0) throw new Error("Empty list of available events in manifest");
+    if (data.events.length > 0) {
+      await gotoEvent(data.events[0]);
+    }
 
     // Build the region views from the manifest, which the producer fills from
     // views/default.toml (model A: the TOML is the single source of the web

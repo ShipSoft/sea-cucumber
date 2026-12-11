@@ -11,7 +11,7 @@
 //    geometry.json   tessellated meshes (vertices + triangle indices), colours
 //                    and transparency resolved exactly as the REve path does
 //    event_<i>.json  one file per event: hits (+ energy, pdg) and truth vertex
-//    manifest.json   { nEvents, geometry, unit_mm_per_scene }
+//    manifest.json   { nEvents, [events], geometry, unit_mm_per_scene }
 //
 //  Tessellation: every TGeoShape can produce a triangle mesh through ROOT's
 //  TBuffer3D (the same buffer the OpenGL viewer uses), so booleans, pcons, etc.
@@ -321,7 +321,12 @@ int main(int argc, char* argv[]) {
         lo = one;
         hi = one + 1;
     }
-    std::int64_t written = 0;
+    std::vector<std::int64_t> writtenEvents;
+    if (lo > nEv) {
+        std::cerr << "Error: requested event number out of range. Number of events in input file: "
+                  << nEv << "\n";
+        return 3;
+    }
     for (std::int64_t i = lo; i < hi && i < nEv; ++i) {
         if (!source.loadEvent(i)) continue;
         const std::string ep = outDir + "/event_" + std::to_string(i) + ".json";
@@ -351,9 +356,9 @@ int main(int argc, char* argv[]) {
             }
         }
         ej << "}\n";
-        ++written;
+        writtenEvents.push_back(i);
     }
-    std::cout << "[make_web_data] wrote " << written << " event file(s)\n";
+    std::cout << "[make_web_data] wrote " << writtenEvents.size() << " event file(s)\n";
 
     // --- manifest.json ------------------------------------------------------
     // Include the region definitions so the web client can build the three zoom
@@ -362,8 +367,18 @@ int main(int argc, char* argv[]) {
     // need the geometry scan and are left for the client to ignore for now.
     const std::string mp = outDir + "/manifest.json";
     std::ofstream mj(mp);
-    mj << "{\"nEvents\":" << nEv << ",\"geometry\":\"geometry.json\","
+    mj << "{\"nEvents\":" << nEv;
+    if (eventsArg != "all" || writtenEvents.size() != static_cast<std::size_t>(nEv)) {
+        mj << ",\"events\":[";
+        for (std::size_t idx = 0; idx < writtenEvents.size(); ++idx) {
+            if (idx > 0) mj << ",";
+            mj << writtenEvents[idx];
+        }
+        mj << "]";
+    }
+    mj << ",\"geometry\":\"geometry.json\","
        << "\"unit_mm_per_scene\":1000,\"ui\":{\"font_scale\":" << view.ui_font_scale;
+
     if (view.ui_sidebar_width > 0) mj << ",\"sidebar_width\":" << view.ui_sidebar_width;
     if (!view.ui_color_scheme.empty())
         mj << ",\"color_scheme\":\"" << jsonEscape(view.ui_color_scheme) << "\"";

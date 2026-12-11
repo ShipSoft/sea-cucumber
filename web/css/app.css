@@ -74,6 +74,24 @@ html, body { margin: 0; height: 100%; background: var(--earth-2); color: var(--c
 .counter { font-family: var(--mono); font-size: calc(14px * var(--font-scale)); color: var(--ink-dim); flex: 1;
   text-align: center; }
 .counter span { color: var(--cream); }
+.counter__input {
+  width: 4.5ch;
+  background: transparent;
+  border: 1px solid transparent;
+  border-bottom-color: var(--line);
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  padding: 0 3px;
+}
+
+.counter__input:hover,
+.counter__input:focus {
+  outline: none;
+  border-color: var(--yellow);
+  background: var(--earth-3);
+}
 
 .readout { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; }
 .readout dt { color: var(--ink-dim); font-size: calc(13px * var(--font-scale)); }
