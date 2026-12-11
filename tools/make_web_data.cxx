@@ -322,8 +322,9 @@ int main(int argc, char* argv[]) {
         hi = one + 1;
     }
     std::vector<std::int64_t> writtenEvents;
-    if (lo > nEv){
-        std::cerr << "Error: requested event number out of range. Number of events in input file: "<<nEv<< "\n";
+    if (lo > nEv) {
+        std::cerr << "Error: requested event number out of range. Number of events in input file: "
+                  << nEv << "\n";
         return 3;
     }
     for (std::int64_t i = lo; i < hi && i < nEv; ++i) {

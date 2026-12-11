@@ -368,6 +368,7 @@ async function gotoEvent(evId) {
   let ev;
   try {
     ev = await data.loadEvent(current);
+    setStatus("");
   } catch (e) {
     setStatus(`Event ${current} failed:<br /><code>${e.message}</code>`);
     return;
