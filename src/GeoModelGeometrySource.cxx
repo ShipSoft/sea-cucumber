@@ -12,7 +12,7 @@
 #include <utility>
 
 #ifdef SHIP_USE_GEOMETRY_SERVICE
-// The aegir way. NOTE: SHiPGeometryService is not part of the Geometry repo I
+// The aegir way. NOTE: SHiPGeometryService is not part of the Timber repo I
 // was given; its exact header/API needs confirming against the `shipgeometry`
 // package (or aegir's geometry_geomodel_provider). The include and the single
 // load call below are the ONLY things to adjust once that header is in hand --

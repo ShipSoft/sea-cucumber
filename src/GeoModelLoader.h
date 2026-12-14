@@ -9,7 +9,7 @@
 //  Native GeoModel SQLite (.db) -> ROOT TGeo bridge for the SHiP event
 //  display.  This replaces the GDML path (TGeoManager::Import) used by the
 //  sea_cucumber prototype: the official ShipSoft geometry is authored in
-//  GeoModel and shipped as a .db file (built by ShipSoft/Geometry's
+//  GeoModel and shipped as a .db file (built by ShipSoft/Timber's
 //  build_geometry, viewable in gmex), and TGeoManager::Import does NOT
 //  understand GeoModel .db.
 //
@@ -42,7 +42,7 @@
 //  Emitted shapes and transforms are scaled by GeoLoadOptions::length_scale
 //  (mm/scene-unit). With the default 1.0 they are in native millimetres in the
 //  GeoModel world frame (origin = SHiP target front face, +z downstream, +y up;
-//  see ShipSoft/Geometry README). The display sets length_scale to its single
+//  see ShipSoft/Timber README). The display sets length_scale to its single
 //  mm->scene factor so geometry and the event-data hits (also mm on disk) share
 //  ONE uniform scale -- no per-element rescaling at render time and no frame
 //  mismatch between detector and hits.
