@@ -218,7 +218,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "error: at least one of --geometry and --data is required\n";
         return 2;
     }
-    if (geometry.empty() and
+    if (geometry.empty() &&
         !std::filesystem::exists(std::filesystem::path(outDir) / ("geometry.json"))) {
         std::cerr << "warning: launching a data-only run without a geometry file. Please launch a "
                      "geometry run before pixi run web.";
