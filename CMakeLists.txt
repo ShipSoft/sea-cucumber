@@ -11,6 +11,25 @@
 cmake_minimum_required(VERSION 3.21) # matches the pixi.toml pin
 project(sea_cucumber VERSION 0.1.0 LANGUAGES CXX)
 
+# pixi.toml and CITATION.cff carry the version too (docs/manual.md,
+# "Versioning"); stop if either has drifted from project().
+foreach(_file IN ITEMS pixi.toml CITATION.cff)
+    if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/${_file})
+        file(
+            STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/${_file}
+            _version_line
+            REGEX "^version[ ]*[:=]"
+            LIMIT_COUNT 1
+        )
+        if(NOT _version_line MATCHES "\"?${PROJECT_VERSION}\"?$")
+            message(
+                FATAL_ERROR
+                "${_file} has '${_version_line}', but project() has ${PROJECT_VERSION}"
+            )
+        endif()
+    endif()
+endforeach()
+
 set(CMAKE_CXX_STANDARD 23) # matches the SHiP EDM (root_cxx_standard==23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -165,14 +184,15 @@ install(
     DESTINATION ${CMAKE_INSTALL_DATADIR}/sea_cucumber/logo
     OPTIONAL
 )
-# The static web frontend (three.js vendored). Generated display files
-# (web/data, web/VERSION) stay out: run make_web_data with
+# The static web frontend (three.js vendored). Generated files (web/data,
+# web/VERSION, and the web/configs that `pixi run web-data` writes) stay out: run make_web_data with
 # --out <prefix>/share/sea_cucumber/web/data before serving the installed
 # copy (docs/manual.md, "The web display").
 install(
     DIRECTORY web/
     DESTINATION ${CMAKE_INSTALL_DATADIR}/sea_cucumber/web
     PATTERN "data" EXCLUDE
+    PATTERN "configs" EXCLUDE
     PATTERN "VERSION" EXCLUDE
 )
 
