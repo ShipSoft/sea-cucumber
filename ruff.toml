@@ -3,6 +3,10 @@
 #
 # Matches the 100-column house style set by .clang-format and CPPLINT.cfg.
 line-length = 100
+# There is no pyproject.toml with requires-python, so name the oldest Python
+# the tools/ scripts support (dump_hit_z.py uses zip(strict=True)), rather
+# than leave UP and B905 to ruff's default.
+target-version = "py310"
 
 [lint]
 # pycodestyle (subset), pyflakes, isort, pyupgrade, bugbear, executable checks.
