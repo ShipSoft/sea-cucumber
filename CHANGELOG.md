@@ -16,24 +16,17 @@
   `ResolveGeometryDbPath` becomes `ResolveGeometryPath`. A `<scaledSolid>`
   around a boolean is folded into a plain boolean (mirroring or unrepresentable
   scales are skipped with a warning). New `test_gdml_geometry` test.
-- Standalone REve event display reading the official SHiP data model (RNTuple)
-  and GeoModel `.db` geometry.
+- Web event display reading the official SHiP data model (RNTuple) and a
+  GeoModel `.db` or GDML geometry: `make_web_data` writes the display files
+  that the three.js frontend in `web/` renders.
 - `IEventSource` / `RNTupleEventSource`: tolerant reader of the `events` ntuple
   (mcParticles, simHits, simParticles, recParticles, simResult).
 - `IGeometrySource` / `GeoModelGeometrySource`: GeoModel `.db` provider mirroring
   aegir, with aegir-style DB resolution and a `SHiPGeometryService` seam.
-- `GeoModelLoader`: GeoModel world -> TGeo/REve shape translation.
+- `GeoModelLoader`: GeoModel world -> TGeo shape translation.
 - TOML view config; pixi build/test/lint tasks.
 - `make_web_data --inspect [depth]` (with `--inspect-match`, `--inspect-all`):
-  the geometry inventory, moved from the removed REve display.
-
-### Removed
-- The ROOT REve display (`sea_cucumber` executable, `EventNavigator` and its
-  dictionary, the `run` task), the geometry cache (`make_geometry_cache`,
-  `GeometryCache`, `--geo-cache`, the `geo-cache` task) that only served it,
-  and the REve camera-debugging views (`views/cameras.toml`, `views/debug.toml`).
-  The web frontend is the display; `pixi run demo` now produces web data.
-  Region keys only REve used are still parsed but have no effect.
+  lists the geometry's volumes (name, count, z span) and exits.
 
 ### Fixed
 - Emitted boolean shapes no longer leak their operands and matrices: sources
