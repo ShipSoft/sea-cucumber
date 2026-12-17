@@ -115,9 +115,10 @@ The view config drives the web producer. Globals:
 
 ### `[geometry]`
 
-`db_file`, `include`, `exclude` (regex or glob), `max_depth`, `stop_at_match`,
-`default_color` (hex), `default_transparency`. Volumes matching a `[[style]]`
-get that colour; unmatched volumes get `default_color`.
+`include`, `exclude` (regex or glob), `default_color` (hex),
+`default_transparency`. Volumes matching a `[[style]]` get that colour;
+unmatched volumes get `default_color`. The walk depth comes from
+`make_web_data --depth`, not from the view config.
 
 ### `[hits]` and `[decay]`
 
@@ -140,10 +141,15 @@ Each region becomes a zoom panel in the web frontend:
   beam's-eye), `"top"`/`"xy0"`, `"3d"`.
 - `panel_x`/`panel_y`/`panel_w`/`panel_h` — the panel's initial placement.
 
-Keys left over from the removed REve display (`match`, per-region `include`/
-`exclude`, `max_shapes`, `max_transparency`, `margin_frac`, `recenter`,
-`offset_x/y/z`, the per-region hit/decay styling, `scan_depth`, `region_depth`)
-are still accepted but have no effect.
+Some keys are still accepted but have no effect:
+
+- `[geometry]` `db_file` (the geometry file is always `--geometry`),
+  `max_depth` (`make_web_data` uses `--depth`) and `stop_at_match`
+  (`make_web_data` always descends into matched volumes);
+- keys left over from the removed REve display: per-region `match`,
+  `include`/`exclude`, `max_shapes`, `max_transparency`, `margin_frac`,
+  `recenter`, `offset_x/y/z` and hit/decay styling, and the globals
+  `scan_depth` and `region_depth`.
 
 ---
 
@@ -237,7 +243,7 @@ pixi run web-data --geometry files/ship_geometry.gdml --data files/llp_display.r
 - **Assemblies.** An `<assembly>` has no solid of its own, so it is never drawn;
   the walk passes through it. If an assembly matches `include`, its children
   count as matched — the assembly acts as a subsystem envelope. `--inspect`
-  reports assemblies with the z span of their contents. An assembly does not count as a level for `max_depth` (or
+  reports assemblies with the z span of their contents. An assembly does not count as a level for `--depth` (or
   `--inspect`'s depth): its children sit at the assembly's own depth, so a
   subsystem grouped in an assembly is not lost at the depth limit.
 - **Shapes.** All TGeo solids GDML produces are supported, including booleans,
