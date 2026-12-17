@@ -281,8 +281,9 @@ pixi run web-data --geometry files/ship_geometry.gdml --data files/llp_display.r
 
 The version lives in `pixi.toml` (`[workspace] version`, per the ShipSoft pixi
 convention, readable with `pixi workspace version get`), in the CMake
-`project()` version, and in `CITATION.cff`. The web producer bakes the CMake
-version in at build time and writes it next to the served page
+`project()` version, and in `CITATION.cff`. CMake stops at configure time if
+`pixi.toml` or `CITATION.cff` differs from `project()`. The web producer bakes
+the CMake version in at build time and writes it next to the served page
 (`web/VERSION`); the frontend shows it under the wordmark. To release, bump
 all three in step (and the conda recipe in `ship-conda-recipes` when
 publishing).
