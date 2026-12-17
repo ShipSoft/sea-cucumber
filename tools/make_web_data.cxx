@@ -31,6 +31,7 @@
 #include <TGeoMatrix.h>
 #include <TGeoShape.h>
 
+#include <charconv>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
@@ -38,6 +39,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -50,6 +52,32 @@
 #include "ViewConfig.h"
 
 namespace {
+
+constexpr const char* kUsage =
+    "Usage: make_web_data --geometry ship.db|ship.gdml --data events.root "
+    "[--view v.toml] [--out web/data] [--events all|<i>] "
+    "[--depth 4] [--max-shapes 20000]\n"
+    "       make_web_data --geometry ship.db|ship.gdml --inspect [depth] "
+    "[--inspect-match <pat>] [--inspect-all]\n"
+    "           list the geometry's volumes (name, count, z span) and exit; "
+    "<pat> is a regex or glob, e.g. \"*snd*\"\n";
+
+// Parse all of @p s as an integer of type T; @p out is left alone on failure.
+// Rejects an empty token, trailing characters ("4x"), a value out of range
+// and, for an unsigned T, a minus sign.
+template <typename T>
+bool parseInteger(const std::string& s, T& out) {
+    const char* end = s.data() + s.size();
+    const auto [ptr, ec] = std::from_chars(s.data(), end, out);
+    return ec == std::errc() && ptr == end;
+}
+
+// A bad option value is a usage error, like a missing --geometry: name the
+// flag and the value, print the usage and return 2 (main's exit code).
+int badValue(const std::string& flag, const std::string& value, const char* want) {
+    std::cerr << "error: " << flag << " expects " << want << ", got '" << value << "'\n" << kUsage;
+    return 2;
+}
 
 // Minimal JSON string escaping (names can contain '/', quotes are unlikely but
 // handled). Avoids a JSON dependency for this write-only tool.
@@ -145,16 +173,16 @@ int main(int argc, char* argv[]) {
         else if (a == "--inspect-all")
             inspectAll = true;
         else if (a == "--inspect") {
-            // Optional depth; defaults to 2 when the next token is another flag.
-            inspectDepth = (i + 1 < argc && argv[i + 1][0] != '-') ? std::stoi(nxt()) : 2;
+            // Optional depth; defaults to 2 when the next token is another flag
+            // or there is none.
+            inspectDepth = 2;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                const std::string v = nxt();
+                if (!parseInteger(v, inspectDepth))
+                    return badValue(a, v, "a depth >= 0 (is --geometry missing?)");
+            }
         } else if (a == "-h" || a == "--help") {
-            std::cout << "Usage: make_web_data --geometry ship.db|ship.gdml --data events.root "
-                         "[--view v.toml] [--out web/data] [--events all|<i>] "
-                         "[--depth 4] [--max-shapes 20000]\n"
-                         "       make_web_data --geometry ship.db|ship.gdml --inspect [depth] "
-                         "[--inspect-match <pat>] [--inspect-all]\n"
-                         "           list the geometry's volumes (name, count, z span) and exit; "
-                         "<pat> is a regex or glob, e.g. \"*snd*\"\n";
+            std::cout << kUsage;
             return 0;
         }
     }
