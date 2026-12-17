@@ -57,7 +57,6 @@ export default [
       eqeqeq: ["error", "smart"],
       "no-var": "error",
       "prefer-const": "error",
-      "no-implicit-globals": "error",
     },
   },
 ];

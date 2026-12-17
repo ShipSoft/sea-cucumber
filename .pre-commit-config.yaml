@@ -60,6 +60,7 @@ repos:
         entry: stylelint
         language: system
         types_or: [css]
+        exclude: '^web/(js/)?vendor/'
       - id: ruff-format
         name: ruff-format
         entry: ruff format

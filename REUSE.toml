@@ -31,6 +31,6 @@ SPDX-FileCopyrightText = "CERN for the benefit of the SHiP Collaboration"
 SPDX-License-Identifier = "LGPL-3.0-or-later"
 
 [[annotations]]
-path = [".prettierrc.json", ".stylelintrc.json"]
+path = [".prettierrc.json"]
 SPDX-FileCopyrightText = "CERN for the benefit of the SHiP Collaboration"
 SPDX-License-Identifier = "LGPL-3.0-or-later"
