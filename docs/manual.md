@@ -254,7 +254,9 @@ pixi run web-data --geometry files/ship_geometry.gdml --data files/llp_display.r
   boolean (operands and their placements scaled), so it meshes like any other.
   Two cases can't be folded and are skipped with a one-line warning: a negative
   (mirroring) scale, and a non-uniform scale on a boolean whose operand is
-  rotated off the axes.
+  rotated off the axes. A mirrored *placement* (a `<physvol>` with a negative
+  `<scale>`, which is how ROOT's GDML writer exports a reflection) is not
+  affected: the reflection is part of the placement and the boolean is drawn.
 
 ---
 
