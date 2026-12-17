@@ -7,4 +7,5 @@ type: software
 authors:
   - name: "SHiP Collaboration"
 license: LGPL-3.0-or-later
+version: 0.1.0
 repository-code: "https://github.com/ShipSoft/sea_cucumber"
