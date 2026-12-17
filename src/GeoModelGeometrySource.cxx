@@ -6,8 +6,6 @@
 
 #include "GeoModelGeometrySource.h"
 
-#include <cstdlib>  // std::getenv
-#include <filesystem>
 #include <iostream>
 #include <utility>
 
@@ -27,20 +25,8 @@
 
 namespace SHiP::display {
 
-std::string ResolveGeometryDbPath(const std::string& dbFile) {
-    namespace fs = std::filesystem;
-    if (!dbFile.empty() && dbFile.front() == '/') return dbFile;  // absolute
-    if (fs::is_regular_file(dbFile)) return dbFile;               // CWD
-
-    if (const char* root = std::getenv("SHIPGEOMETRY_ROOT")) {
-        const fs::path cand = fs::path(root) / "share" / "geometry" / dbFile;
-        if (fs::is_regular_file(cand)) return cand.string();
-    }
-    return dbFile;  // unchanged -> the open below emits the not-found error
-}
-
 GeoModelGeometrySource::GeoModelGeometrySource(std::string dbFile, GeoLoadOptions opt)
-    : dbFile_(std::move(dbFile)), resolved_(ResolveGeometryDbPath(dbFile_)), opt_(std::move(opt)) {}
+    : dbFile_(std::move(dbFile)), resolved_(ResolveGeometryPath(dbFile_)), opt_(std::move(opt)) {}
 
 std::size_t GeoModelGeometrySource::provide(const GeoEmit& emit) {
 #ifdef SHIP_USE_GEOMETRY_SERVICE
@@ -57,5 +43,11 @@ std::size_t GeoModelGeometrySource::provide(const GeoEmit& emit) {
     return LoadGeoModelDB(resolved_, opt_, emit);
 #endif
 }
+
+std::size_t GeoModelGeometrySource::scan(const GeoScan& scan) {
+    return ScanGeoModelDB(resolved_, opt_, scan);
+}
+
+std::string GeoModelGeometrySource::describe() const { return "GeoModel .db '" + resolved_ + "'"; }
 
 }  // namespace SHiP::display

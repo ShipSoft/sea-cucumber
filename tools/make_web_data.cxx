@@ -3,47 +3,82 @@
 // =============================================================================
 //  make_web_data -- produce the display files the web frontend consumes.
 //
-//  This is the C++ "producer" half of the ALICE-style split. It reuses the very
-//  same geometry walk and event source the REve display uses, so the browser
-//  shows the same data -- it only changes the OUTPUT: instead of REve elements,
-//  it writes JSON.
+//  This is the C++ "producer" half of the ALICE-style split: it walks the
+//  geometry (GeoModel .db or GDML) and reads the RNTuple event data, and writes
+//  JSON for the browser.
 //
 //    geometry.json   tessellated meshes (vertices + triangle indices), colours
-//                    and transparency resolved exactly as the REve path does
+//                    and transparency resolved from the view config
 //    event_<i>.json  one file per event: hits (+ energy, pdg) and truth vertex
 //    manifest.json   { nEvents, geometry, unit_mm_per_scene }
 //
-//  Tessellation: every TGeoShape can produce a triangle mesh through ROOT's
-//  TBuffer3D (the same buffer the OpenGL viewer uses), so booleans, pcons, etc.
-//  all work without special cases. We transform each mesh's vertices into the
-//  world frame with the volume's matrix, and emit native millimetres -- the
-//  frontend scales mm -> scene units itself (manifest.unit_mm_per_scene).
+//  Tessellation: plain shapes (boxes, tubes, pcons, ...) produce a polygon mesh
+//  through ROOT's TBuffer3D (the same buffer the OpenGL viewer uses). Booleans
+//  (TGeoCompositeShape) have no buffer of their own; they are meshed with
+//  ROOT's CSG library (RootCsg), the way ROOT's own viewers do. We transform
+//  each mesh's vertices into the world frame with the volume's matrix, and emit
+//  native millimetres -- the frontend scales mm -> scene units itself
+//  (manifest.unit_mm_per_scene).
 //
 //  Usage:
-//    make_web_data --geometry ship.db --data events.root [--view v.toml]
+//    make_web_data --geometry ship.db|ship.gdml --data events.root [--view v.toml]
 //                  [--out web/data] [--events all|<i>]
+//    make_web_data --geometry ship.db|ship.gdml --inspect [depth]
+//                  [--inspect-match <pat>] [--inspect-all]
+//        list the geometry's volumes (name, count, z span) and exit
 // =============================================================================
 
-#include <TBuffer3D.h>
-#include <TBuffer3DTypes.h>
 #include <TGeoMatrix.h>
 #include <TGeoShape.h>
 
+#include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
-#include "GeoModelGeometrySource.h"
+#include "GeometryCommon.h"
+#include "GeometryInventory.h"
+#include "GeometrySourceFactory.h"
 #include "IEventSource.h"
 #include "RNTupleEventSource.h"
+#include "ShapeMesh.h"
 #include "ViewConfig.h"
 
 namespace {
+
+constexpr const char* kUsage =
+    "Usage: make_web_data --geometry ship.db|ship.gdml --data events.root "
+    "[--view v.toml] [--out web/data] [--events all|<i>] "
+    "[--depth 4] [--max-shapes 20000]\n"
+    "       make_web_data --geometry ship.db|ship.gdml --inspect [depth] "
+    "[--inspect-match <pat>] [--inspect-all]\n"
+    "           list the geometry's volumes (name, count, z span) and exit; "
+    "<pat> is a regex or glob, e.g. \"*snd*\"\n";
+
+// Parse all of @p s as an integer of type T; @p out is left alone on failure.
+// Rejects an empty token, trailing characters ("4x"), a value out of range
+// and, for an unsigned T, a minus sign.
+template <typename T>
+bool parseInteger(const std::string& s, T& out) {
+    const char* end = s.data() + s.size();
+    const auto [ptr, ec] = std::from_chars(s.data(), end, out);
+    return ec == std::errc() && ptr == end;
+}
+
+// A bad option value is a usage error, like a missing --geometry: name the
+// flag and the value, print the usage and return 2 (main's exit code).
+int badValue(const std::string& flag, const std::string& value, const char* want) {
+    std::cerr << "error: " << flag << " expects " << want << ", got '" << value << "'\n" << kUsage;
+    return 2;
+}
 
 // Minimal JSON string escaping (names can contain '/', quotes are unlikely but
 // handled). Avoids a JSON dependency for this write-only tool.
@@ -77,93 +112,20 @@ bool writeMesh(std::ofstream& out, const std::string& name, TGeoShape* shape, co
                const std::string& colorHex, int transparency, bool first) {
     if (!shape) return false;
 
-    // Use MakeBuffer3D(), NOT GetBuffer3D(): the latter fills a shared static
-    // buffer via the geometry painter and dereferences painter/manager state
-    // that a standalone shape doesn't have (it segfaults in FillBuffer3D even
-    // for a plain box). MakeBuffer3D() allocates and fills its own buffer with
-    // no painter dependency -- this is how extracted shapes are tessellated
-    // without an active TGeoManager. We own the returned buffer.
-    std::unique_ptr<TBuffer3D> buf(shape->MakeBuffer3D());
-    if (!buf) return false;
-    const TBuffer3D& b = *buf;
-    const UInt_t nPts = b.NbPnts();
-    const UInt_t nPols = b.NbPols();
-    if (nPts == 0 || nPols == 0) return false;
-
-    // Points are a flat [x0,y0,z0,x1,...] array in the shape's local frame; move
-    // each into the world frame with the volume matrix.
+    // Local-frame triangles (booleans go through CSG; see ShapeMesh.h).
     std::vector<double> vx;
-    vx.reserve(nPts * 3);
-    for (UInt_t i = 0; i < nPts; ++i) {
-        Double_t local[3] = {b.fPnts[3 * i], b.fPnts[3 * i + 1], b.fPnts[3 * i + 2]};
+    std::vector<int> idx;
+    if (!SHiP::display::TessellateShape(shape, vx, idx)) return false;
+
+    // Move every vertex into the world frame with the volume matrix.
+    for (std::size_t i = 0; i + 2 < vx.size(); i += 3) {
+        const Double_t local[3] = {vx[i], vx[i + 1], vx[i + 2]};
         Double_t world[3];
         g.LocalToMaster(local, world);
-        vx.push_back(world[0]);
-        vx.push_back(world[1]);
-        vx.push_back(world[2]);
+        vx[i] = world[0];
+        vx[i + 1] = world[1];
+        vx[i + 2] = world[2];
     }
-
-    // Triangulate. fPols is: [colour, nSegs, seg0, seg1, ..., colour, nSegs, ...].
-    // A polygon's segments form a closed loop but are NOT given head-to-tail,
-    // so we must reconstruct the vertex order by walking the edges as a graph:
-    // each segment is an edge between two point indices, every vertex in a
-    // simple polygon has exactly two incident edges, so we start anywhere and
-    // follow "the neighbour we didn't just come from" until the loop closes.
-    std::vector<int> idx;
-    const Int_t* segs = b.fSegs;
-    const Int_t* pols = b.fPols;
-    UInt_t q = 0;
-    for (UInt_t p = 0; p < nPols; ++p) {
-        const Int_t nSeg = pols[q + 1];
-        // Edges of this polygon (pairs of point indices).
-        std::vector<std::pair<int, int>> edges;
-        edges.reserve(nSeg);
-        for (Int_t s = 0; s < nSeg; ++s) {
-            const Int_t segIdx = pols[q + 2 + s];
-            edges.emplace_back(segs[3 * segIdx + 1], segs[3 * segIdx + 2]);
-        }
-        q += 2 + nSeg;
-
-        // Walk the edges into an ordered loop.
-        std::vector<int> loop;
-        loop.reserve(nSeg);
-        std::vector<char> used(edges.size(), 0);
-        // Start from the first edge.
-        loop.push_back(edges[0].first);
-        int cur = edges[0].second;
-        used[0] = 1;
-        loop.push_back(cur);
-        for (Int_t step = 1; step < nSeg; ++step) {
-            bool found = false;
-            for (std::size_t e = 0; e < edges.size(); ++e) {
-                if (used[e]) continue;
-                int nxt = -1;
-                if (edges[e].first == cur)
-                    nxt = edges[e].second;
-                else if (edges[e].second == cur)
-                    nxt = edges[e].first;
-                if (nxt >= 0) {
-                    used[e] = 1;
-                    cur = nxt;
-                    found = true;
-                    break;
-                }
-            }
-            if (!found) break;               // open/broken polygon; stop
-            if (cur == loop.front()) break;  // closed the loop
-            loop.push_back(cur);
-        }
-
-        // Fan-triangulate the ordered loop, skipping degenerate triangles.
-        for (std::size_t t = 1; t + 1 < loop.size(); ++t) {
-            const int a = loop[0], c1 = loop[t], c2 = loop[t + 1];
-            if (a == c1 || c1 == c2 || a == c2) continue;
-            idx.push_back(a);
-            idx.push_back(c1);
-            idx.push_back(c2);
-        }
-    }
-    if (idx.empty()) return false;
 
     if (!first) out << ",\n";
     out << "  {\"name\":\"" << jsonEscape(name) << "\",\"color\":\"" << colorHex
@@ -184,9 +146,13 @@ bool writeMesh(std::ofstream& out, const std::string& name, TGeoShape* shape, co
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    std::string geometry, dataFile, viewFile, outDir = "web/data", eventsArg = "all";
-    int webDepth = 4;                  // deeper than the envelope pass
+    std::string geometry, dataFile, viewFile, outDir = "web/data";
+    std::int64_t eventIndex = -1;      // --events <i>; -1 = all
+    int webDepth = 4;                  // deeper than the envelope pass; -1 = unlimited
     std::size_t webMaxShapes = 20000;  // keep geometry.json a sane size
+    int inspectDepth = -1;             // >=0 => print a geometry inventory and exit
+    std::string inspectMatch;          // optional name filter for --inspect
+    bool inspectAll = false;           // list every instance instead of aggregating
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
         auto nxt = [&]() { return (i + 1 < argc) ? argv[++i] : ""; };
@@ -198,21 +164,49 @@ int main(int argc, char* argv[]) {
             viewFile = nxt();
         else if (a == "--out")
             outDir = nxt();
-        else if (a == "--events")
-            eventsArg = nxt();
-        else if (a == "--depth")
-            webDepth = std::stoi(nxt());
-        else if (a == "--max-shapes")
-            webMaxShapes = static_cast<std::size_t>(std::stoll(nxt()));
-        else if (a == "-h" || a == "--help") {
-            std::cout << "Usage: make_web_data --geometry ship.db --data events.root "
-                         "[--view v.toml] [--out web/data] [--events all|<i>] "
-                         "[--depth 4] [--max-shapes 20000]\n";
+        else if (a == "--events") {
+            const std::string v = nxt();
+            if (v == "all")
+                eventIndex = -1;
+            else if (!parseInteger(v, eventIndex) || eventIndex < 0)
+                return badValue(a, v, "'all' or an event index >= 0");
+        } else if (a == "--depth") {
+            const std::string v = nxt();
+            if (!parseInteger(v, webDepth))
+                return badValue(a, v, "an integer depth (-1 = no limit)");
+        } else if (a == "--max-shapes") {
+            const std::string v = nxt();
+            if (!parseInteger(v, webMaxShapes)) return badValue(a, v, "a shape count >= 0");
+        } else if (a == "--inspect-match")
+            inspectMatch = nxt();
+        else if (a == "--inspect-all")
+            inspectAll = true;
+        else if (a == "--inspect") {
+            // Optional depth; defaults to 2 when the next token is another flag
+            // or there is none.
+            inspectDepth = 2;
+            if (i + 1 < argc && argv[i + 1][0] != '-') {
+                const std::string v = nxt();
+                if (!parseInteger(v, inspectDepth))
+                    return badValue(a, v, "a depth >= 0 (is --geometry missing?)");
+            }
+        } else if (a == "-h" || a == "--help") {
+            std::cout << kUsage;
             return 0;
         }
     }
+    if (!geometry.empty() && inspectDepth >= 0) {
+        try {
+            SHiP::display::PrintGeometryInventory(geometry, inspectDepth, inspectMatch, inspectAll);
+        } catch (const std::exception& e) {
+            std::cerr << "error: " << e.what() << "\n";
+            return 1;
+        }
+        return 0;
+    }
     if (geometry.empty() || dataFile.empty()) {
-        std::cerr << "error: --geometry and --data are required\n";
+        std::cerr << "error: --geometry and --data are required (--inspect needs only "
+                     "--geometry)\n";
         return 2;
     }
 
@@ -247,10 +241,9 @@ int main(int argc, char* argv[]) {
     }
 
     // --- geometry.json ------------------------------------------------------
-    // Walk exactly as the display's main pass does (envelopes), honouring the
-    // view's geometry include/exclude/depth so the browser shows the same set.
-    // Walk deeper than the REve "envelope" pass: for the web view we want real
-    // detector geometry, not just the outer shells. Descend past envelopes
+    // Honour the view's geometry include/exclude, but walk deeper than the
+    // envelope level: for the web view we want real detector geometry, not
+    // just the outer shells. Descend past envelopes
     // (stop_at_match = false) to a bounded depth, drop the big cavern/world
     // shells, and cap the shape count so the JSON stays a sane size.
     SHiP::display::GeoLoadOptions opt;
@@ -275,8 +268,8 @@ int main(int argc, char* argv[]) {
     std::size_t nMesh = 0, nSkipped = 0;
     bool firstMesh = true;
     try {
-        SHiP::display::GeoModelGeometrySource src(geometry, opt);
-        src.provide([&](const std::string& name, TGeoShape* shape, const TGeoHMatrix& g, int) {
+        const auto src = SHiP::display::MakeGeometrySource(geometry, opt);
+        src->provide([&](const std::string& name, TGeoShape* shape, const TGeoHMatrix& g, int) {
             // Colour: an explicit per-volume match colour from the config wins;
             // otherwise pick from a curated palette by hashing the name. It is
             // blue-dominant (six blues) with a cream and a muted purple worked
@@ -301,7 +294,7 @@ int main(int argc, char* argv[]) {
             } else {
                 ++nSkipped;
             }
-            delete shape;  // emit contract transfers ownership to us here
+            SHiP::display::DeleteShapeTree(shape);  // the emitted tree is ours to free
         });
     } catch (const std::exception& e) {
         std::cerr << "error: geometry walk failed: " << e.what() << "\n";
@@ -316,10 +309,9 @@ int main(int argc, char* argv[]) {
     SHiP::display::RNTupleEventSource source(dataFile, view.ntuple);
     const std::int64_t nEv = source.numEvents();
     std::int64_t lo = 0, hi = nEv;
-    if (eventsArg != "all") {
-        const std::int64_t one = std::stoll(eventsArg);
-        lo = one;
-        hi = one + 1;
+    if (eventIndex >= 0) {
+        lo = eventIndex;
+        hi = eventIndex + 1;
     }
     std::int64_t written = 0;
     for (std::int64_t i = lo; i < hi && i < nEv; ++i) {
@@ -357,7 +349,7 @@ int main(int argc, char* argv[]) {
 
     // --- manifest.json ------------------------------------------------------
     // Include the region definitions so the web client can build the three zoom
-    // panels (Spectrometer / Calorimeter / SND), mirroring the REve views.
+    // panels (Spectrometer / Calorimeter / SND).
     // Only explicit windows are emitted; name-derived (`match`) regions would
     // need the geometry scan and are left for the client to ignore for now.
     const std::string mp = outDir + "/manifest.json";

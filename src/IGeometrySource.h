@@ -8,18 +8,18 @@
 //
 //  Provider abstraction for detector geometry, mirroring aegir's
 //  `IGeometrySource` provider pattern (builtin / GDML / GeoModel). The display
-//  core asks a provider to emit shapes and stays agnostic of the backend.
+//  core asks a provider to emit shapes, or to scan names and positions, and
+//  stays agnostic of the backend.
 //
-//  Providers reuse the GeoModelLoader emit callback (name, TGeoShape*,
-//  transform, depth) so the same REve-wrapping + colouring code serves every
-//  backend. GeoModelGeometrySource is the one that matches the official stack;
-//  a GDML provider (mirroring aegir's geometry_gdml_provider) is a thin
-//  variant over TGeoManager::Import + the prototype's existing shape walk.
+//  Implementations: GeoModelGeometrySource (.db) and GdmlGeometrySource
+//  (.gdml). Build one with MakeGeometrySource (GeometrySourceFactory.h), the one place that picks
+//  the backend; callers never dispatch on the format themselves.
 // =============================================================================
 
 #include <cstddef>
+#include <string>
 
-#include "GeoModelLoader.h"  // SHiP::display::GeoEmit, GeoLoadOptions
+#include "GeometryCommon.h"  // GeoEmit, GeoScan, GeoLoadOptions
 
 namespace SHiP::display {
 
@@ -31,6 +31,16 @@ class IGeometrySource {
     /// Returns the number of shapes emitted. Throws on unrecoverable load
     /// errors (missing/corrupt geometry input).
     virtual std::size_t provide(const GeoEmit& emit) = 0;
+
+    /// Shape-free reconnaissance: report (name, world z, z half-extent, depth)
+    /// in millimetres through @p scan, without building display shapes. Honours
+    /// the source's include/exclude/max_depth/stop_at_match and ignores
+    /// max_shapes and the z window. Returns the number of volumes visited.
+    /// Throws like provide().
+    virtual std::size_t scan(const GeoScan& scan) = 0;
+
+    /// One line for logs, e.g. "GDML 'files/ship.gdml'".
+    virtual std::string describe() const = 0;
 };
 
 }  // namespace SHiP::display

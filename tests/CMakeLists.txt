@@ -9,10 +9,54 @@ add_executable(test_db_resolution test_db_resolution.cpp)
 target_link_libraries(test_db_resolution PRIVATE sea_cucumber_core)
 add_test(NAME db_resolution COMMAND test_db_resolution)
 
-add_executable(test_geometry_cache test_geometry_cache.cpp)
-target_link_libraries(test_geometry_cache PRIVATE sea_cucumber_core)
-add_test(NAME geometry_cache COMMAND test_geometry_cache)
-
 add_executable(test_unknown_fields test_unknown_fields.cpp)
 target_link_libraries(test_unknown_fields PRIVATE sea_cucumber_core)
 add_test(NAME unknown_fields COMMAND test_unknown_fields)
+
+add_executable(test_gdml_geometry test_gdml_geometry.cpp)
+target_link_libraries(test_gdml_geometry PRIVATE sea_cucumber_core)
+add_test(NAME gdml_geometry COMMAND test_gdml_geometry)
+
+add_executable(test_shape_mesh test_shape_mesh.cpp)
+target_link_libraries(test_shape_mesh PRIVATE sea_cucumber_core)
+add_test(NAME shape_mesh COMMAND test_shape_mesh)
+
+# Command-line handling of make_web_data: a bad option value is a usage error
+# (exit 2 with a message), not an uncaught exception. See expect_cli.cmake.
+set(make_web_data_cli
+    ${CMAKE_COMMAND}
+    -DEXE=$<TARGET_FILE:make_web_data>
+    -DEXPECT_CODE=2
+)
+set(expect_cli ${CMAKE_CURRENT_SOURCE_DIR}/expect_cli.cmake)
+add_test(
+    NAME cli_inspect_not_a_number
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--inspect ship.gdml"
+        "-DEXPECT_STDERR=--inspect expects .*'ship.gdml'.*Usage:" -P
+        ${expect_cli}
+)
+add_test(
+    NAME cli_inspect_trailing_garbage
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--geometry x.gdml --inspect 4x"
+        "-DEXPECT_STDERR=--inspect expects .*'4x'" -P ${expect_cli}
+)
+add_test(
+    NAME cli_depth_not_a_number
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--depth four"
+        "-DEXPECT_STDERR=--depth expects .*'four'" -P ${expect_cli}
+)
+add_test(
+    NAME cli_max_shapes_negative
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--max-shapes -1"
+        "-DEXPECT_STDERR=--max-shapes expects .*'-1'" -P ${expect_cli}
+)
+add_test(
+    NAME cli_events_trailing_garbage
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--events 3x"
+        "-DEXPECT_STDERR=--events expects .*'3x'" -P ${expect_cli}
+)

@@ -12,7 +12,7 @@
 #include <iostream>
 #include <string>
 
-#include "GeoModelGeometrySource.h"
+#include "GeometryCommon.h"
 
 namespace fs = std::filesystem;
 
@@ -31,15 +31,15 @@ void touch(const fs::path& p) {
 }  // namespace
 
 int main() {
-    using SHiP::display::ResolveGeometryDbPath;
+    using SHiP::display::ResolveGeometryPath;
 
     // Absolute path is returned unchanged.
-    check(ResolveGeometryDbPath("/nowhere/abs.db") == "/nowhere/abs.db", "absolute passthrough");
+    check(ResolveGeometryPath("/nowhere/abs.db") == "/nowhere/abs.db", "absolute passthrough");
 
     // Bare filename existing in CWD resolves to itself.
     const std::string cwdName = "sc_test_cwd.db";
     touch(cwdName);
-    check(ResolveGeometryDbPath(cwdName) == cwdName, "CWD hit");
+    check(ResolveGeometryPath(cwdName) == cwdName, "CWD hit");
     std::remove(cwdName.c_str());
 
     // Fallback under $SHIPGEOMETRY_ROOT/share/geometry.
@@ -51,7 +51,7 @@ int main() {
 #else
     setenv("SHIPGEOMETRY_ROOT", root.string().c_str(), 1);
 #endif
-    const std::string resolved = ResolveGeometryDbPath(dbName);
+    const std::string resolved = ResolveGeometryPath(dbName);
     check(resolved == (root / "share" / "geometry" / dbName).string(),
           "SHIPGEOMETRY_ROOT fallback");
 
