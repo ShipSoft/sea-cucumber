@@ -33,6 +33,7 @@
 
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <fstream>
@@ -145,8 +146,9 @@ bool writeMesh(std::ofstream& out, const std::string& name, TGeoShape* shape, co
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    std::string geometry, dataFile, viewFile, outDir = "web/data", eventsArg = "all";
-    int webDepth = 4;                  // deeper than the envelope pass
+    std::string geometry, dataFile, viewFile, outDir = "web/data";
+    std::int64_t eventIndex = -1;      // --events <i>; -1 = all
+    int webDepth = 4;                  // deeper than the envelope pass; -1 = unlimited
     std::size_t webMaxShapes = 20000;  // keep geometry.json a sane size
     int inspectDepth = -1;             // >=0 => print a geometry inventory and exit
     std::string inspectMatch;          // optional name filter for --inspect
@@ -162,13 +164,20 @@ int main(int argc, char* argv[]) {
             viewFile = nxt();
         else if (a == "--out")
             outDir = nxt();
-        else if (a == "--events")
-            eventsArg = nxt();
-        else if (a == "--depth")
-            webDepth = std::stoi(nxt());
-        else if (a == "--max-shapes")
-            webMaxShapes = static_cast<std::size_t>(std::stoll(nxt()));
-        else if (a == "--inspect-match")
+        else if (a == "--events") {
+            const std::string v = nxt();
+            if (v == "all")
+                eventIndex = -1;
+            else if (!parseInteger(v, eventIndex) || eventIndex < 0)
+                return badValue(a, v, "'all' or an event index >= 0");
+        } else if (a == "--depth") {
+            const std::string v = nxt();
+            if (!parseInteger(v, webDepth))
+                return badValue(a, v, "an integer depth (-1 = no limit)");
+        } else if (a == "--max-shapes") {
+            const std::string v = nxt();
+            if (!parseInteger(v, webMaxShapes)) return badValue(a, v, "a shape count >= 0");
+        } else if (a == "--inspect-match")
             inspectMatch = nxt();
         else if (a == "--inspect-all")
             inspectAll = true;
@@ -300,10 +309,9 @@ int main(int argc, char* argv[]) {
     SHiP::display::RNTupleEventSource source(dataFile, view.ntuple);
     const std::int64_t nEv = source.numEvents();
     std::int64_t lo = 0, hi = nEv;
-    if (eventsArg != "all") {
-        const std::int64_t one = std::stoll(eventsArg);
-        lo = one;
-        hi = one + 1;
+    if (eventIndex >= 0) {
+        lo = eventIndex;
+        hi = eventIndex + 1;
     }
     std::int64_t written = 0;
     for (std::int64_t i = lo; i < hi && i < nEv; ++i) {
