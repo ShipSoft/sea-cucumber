@@ -169,6 +169,12 @@ TGeoShape* cloneComposite(const TGeoCompositeShape* c, const Diag& k) {
     if (!node) return nullptr;
     if (mirrors(k)) {
         // Mirroring every operand would turn them inside out for the CSG step.
+        // Only a mirroring <scaledSolid> lands here. A mirrored placement (a
+        // <physvol> with a negative <scale>, which is how ROOT's GDML writer
+        // exports a reflection) is part of the node matrix, applied after the
+        // CSG step, so such a boolean is drawn. If a mirroring <scaledSolid>
+        // ever shows up, the fix is to fold |k| here and move the sign into
+        // the emitted placement.
         warnOnce("<scaledSolid> with a negative scale around a boolean");
         return nullptr;
     }
