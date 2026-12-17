@@ -63,7 +63,7 @@ produces its web data in one go.
 In the browser you get a control sidebar, a main 3D view, and any number of
 floating views you create and shape interactively — draw a region on a view to
 open it as a zoom, resize/stack/lock views, recolour borders, and save or load
-the whole layout. See the [manual](docs/MANUAL.md) for the full interface.
+the whole layout. See the [manual](docs/manual.md) for the full interface.
 
 ## GDML geometry
 
@@ -128,7 +128,7 @@ library). Dense replicated subsystems (straws, tiles) should be filtered via
 
 - [sea-cucumber page](https://shipsoft.github.io/Documentation/sea-cucumber/) of the SHiP software documentation —
   building and running the viewers.
-- [docs/MANUAL.md](docs/MANUAL.md) — full user and developer reference.
+- [docs/manual.md](docs/manual.md) — full user and developer reference.
 - [docs/RELEASING.md](docs/RELEASING.md) — versioning and changelog workflow.
 
 ## Status
