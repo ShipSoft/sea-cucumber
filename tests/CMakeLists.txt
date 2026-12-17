@@ -42,3 +42,21 @@ add_test(
         ${make_web_data_cli} "-DARGS=--geometry x.gdml --inspect 4x"
         "-DEXPECT_STDERR=--inspect expects .*'4x'" -P ${expect_cli}
 )
+add_test(
+    NAME cli_depth_not_a_number
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--depth four"
+        "-DEXPECT_STDERR=--depth expects .*'four'" -P ${expect_cli}
+)
+add_test(
+    NAME cli_max_shapes_negative
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--max-shapes -1"
+        "-DEXPECT_STDERR=--max-shapes expects .*'-1'" -P ${expect_cli}
+)
+add_test(
+    NAME cli_events_trailing_garbage
+    COMMAND
+        ${make_web_data_cli} "-DARGS=--events 3x"
+        "-DEXPECT_STDERR=--events expects .*'3x'" -P ${expect_cli}
+)
