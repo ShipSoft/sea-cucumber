@@ -42,6 +42,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <iostream>
 #include <limits>
@@ -59,6 +60,7 @@
 #include "IEventSource.h"
 #include "IGeometrySource.h"
 #include "RNTupleEventSource.h"
+#include "UserConfig.h"
 #include "ViewConfig.h"
 
 namespace REX = ROOT::Experimental;
@@ -100,6 +102,9 @@ REX::REveViewer::ECameraType cameraFor(const std::string& c) {
     if (c == "front" || c == "xy" || c == "yx") return REX::REveViewer::kCameraOrthoXOY;
     if (c == "top" || c == "xz" || c == "zx") return REX::REveViewer::kCameraOrthoXOZ;
     if (c == "3d" || c == "persp") return REX::REveViewer::kCameraPerspXOZ;
+    if (c != "side" && c != "zy" && c != "yz") {
+        std::cerr << "[sea_cucumber] unknown camera '" << c << "' -- using \"side\"\n";
+    }
     return REX::REveViewer::kCameraOrthoZOY;  // "side" / "zy" / "yz" (default)
 }
 
@@ -776,7 +781,8 @@ void usage(const char* a0) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    std::string geometry, data, viewFile, ntuple, geoCache;
+    std::string geometry, data, viewFile, configFile, ntuple, geoCache;
+    bool noConfig = false;
     std::int64_t event = 0;
     double scaleOverride = -1.0;
     int inspectDepth = -1;         // >=0 => print a geometry inventory and exit
@@ -792,6 +798,14 @@ int main(int argc, char* argv[]) {
             data = next("--data");
         } else if (a == "--view") {
             viewFile = next("--view");
+        } else if (a == "--config") {
+            configFile = next("--config");
+            if (configFile.empty()) {
+                std::cerr << "empty value for --config\n";
+                return 2;
+            }
+        } else if (a == "--no-config") {
+            noConfig = true;
         } else if (a == "--ntuple") {
             ntuple = next("--ntuple");
         } else if (a == "--geo-cache") {
@@ -824,13 +838,28 @@ int main(int argc, char* argv[]) {
             return 2;
         }
     }
+    // The user config can supply --view / --geometry, so it is read before both
+    // the argument check and the view config; an explicit flag still wins.
+    SHiP::display::UserDefaults defaults;
+    SHiP::display::ViewConfig view;
+    try {
+        defaults = SHiP::display::LoadUserDefaults(configFile, noConfig);
+        if (viewFile.empty()) viewFile = defaults.view;
+        if (geometry.empty()) geometry = defaults.geometry;
+        view = SHiP::display::LoadViewConfig(viewFile);
+        SHiP::display::ApplyUserConfig(configFile, view, noConfig);
+    } catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << "\n";
+        return 2;
+    }
+
     // --inspect only needs the geometry.
     if (geometry.empty() || (data.empty() && inspectDepth < 0)) {
         usage(argv[0]);
         return 2;
     }
 
-    SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile);
+    // Flags beat the config files.
     if (scaleOverride > 0) view.hit_scale = scaleOverride;
     if (!ntuple.empty()) view.ntuple = ntuple;
 

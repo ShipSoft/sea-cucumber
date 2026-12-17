@@ -39,3 +39,7 @@ foreach(val nan inf 0 -1)
         PROPERTIES PASS_REGULAR_EXPRESSION "needs a finite, positive value"
     )
 endforeach()
+
+add_executable(test_user_config test_user_config.cpp)
+target_link_libraries(test_user_config PRIVATE sea_cucumber_core)
+add_test(NAME user_config COMMAND test_user_config)
