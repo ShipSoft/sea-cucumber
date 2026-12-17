@@ -109,9 +109,15 @@ UserDefaults LoadUserDefaults(const std::string& cliPath, bool skip) {
         } catch (const toml::parse_error&) {
             continue;  // ApplyUserConfig reports it; no need to say it twice
         }
-        if (const auto* t = tbl["defaults"].as_table()) {
-            d.view = (*t)["view"].value_or(d.view);
-            d.geometry = (*t)["geometry"].value_or(d.geometry);
+        if (const auto* node = tbl.get("defaults")) {
+            if (const auto* t = node->as_table()) {
+                d.view = (*t)["view"].value_or(d.view);
+                d.geometry = (*t)["geometry"].value_or(d.geometry);
+            } else {
+                // As for [ui] in OverlayViewConfigFile.
+                std::cerr << "[UserConfig] '" << path
+                          << "': [defaults] is not a table -- ignoring it\n";
+            }
         }
     }
     return d;

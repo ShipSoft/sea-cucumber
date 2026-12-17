@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -224,6 +225,18 @@ int main() {
         check(d.geometry == "g.db", "[defaults] geometry");
         check(SHiP::display::LoadUserDefaults("", /*skip=*/true).view.empty(),
               "--no-config skips [defaults]");
+    }
+
+    // A [defaults] that is not a table is ignored with a warning, as for [ui].
+    {
+        write(userCfg, "defaults = \"v.toml\"\n");
+        std::ostringstream err;
+        auto* const old = std::cerr.rdbuf(err.rdbuf());
+        const auto d = SHiP::display::LoadUserDefaults("");
+        std::cerr.rdbuf(old);
+        check(d.view.empty() && d.geometry.empty(), "non-table [defaults] is ignored");
+        check(err.str().find("[defaults] is not a table") != std::string::npos,
+              "non-table [defaults] is reported");
     }
 
     // A malformed config is skipped without taking the earlier layers with it.

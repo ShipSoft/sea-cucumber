@@ -102,6 +102,9 @@ REX::REveViewer::ECameraType cameraFor(const std::string& c) {
     if (c == "front" || c == "xy" || c == "yx") return REX::REveViewer::kCameraOrthoXOY;
     if (c == "top" || c == "xz" || c == "zx") return REX::REveViewer::kCameraOrthoXOZ;
     if (c == "3d" || c == "persp") return REX::REveViewer::kCameraPerspXOZ;
+    if (c != "side" && c != "zy" && c != "yz") {
+        std::cerr << "[sea_cucumber] unknown camera '" << c << "' -- using \"side\"\n";
+    }
     return REX::REveViewer::kCameraOrthoZOY;  // "side" / "zy" / "yz" (default)
 }
 
