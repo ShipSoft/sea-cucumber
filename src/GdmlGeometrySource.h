@@ -99,9 +99,9 @@ std::size_t LoadGdml(const std::string& gdml_path, const GeoLoadOptions& opt, co
 /// Returns the number of volumes visited. Throws if the file can't be read.
 std::size_t ScanGdml(const std::string& gdml_path, const GeoLoadOptions& opt, const GeoScan& scan);
 
-/// Deep-copy @p shape with every length multiplied by @p factor (angles and
-/// dimensionless parameters unchanged). Every node of the result is newly
-/// allocated: free it with DeleteShapeTree (GeometryCommon.h).
+/// Copy @p shape with every length multiplied by @p factor (angles and
+/// dimensionless parameters unchanged). Free the result with DeleteShapeTree
+/// (GeometryCommon.h), never by hand: it may wrap borrowed shapes (see below).
 ///
 /// Booleans come back as a bare TGeoCompositeShape, also when they sit inside
 /// a scale wrapper (a GDML <scaledSolid>): the scale is pushed into the

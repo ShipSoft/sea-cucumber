@@ -80,9 +80,11 @@ struct GeoLoadOptions {
     double length_scale = 1.0;
 };
 
-// Callback signature.  `shape` is a freshly-allocated TGeoShape tree with
+// Callback signature.  `shape` is a TGeoShape tree built for this emit, with
 // lengths in mm * length_scale; OWNERSHIP IS TRANSFERRED to the callback, which
-// frees it with DeleteShapeTree (plain `delete` leaks a boolean's operands).
+// frees it with DeleteShapeTree (plain `delete` leaks a boolean's operands, and
+// freeing the nodes by hand would also free borrowed shapes the tree may wrap,
+// see MarkBorrowedShape).
 // `global` is the volume's transform in the same units.  `name` is the
 // logical-volume name with a copy index suffix appended for uniqueness.
 // `depth` is the tree depth (the world's children are at 0).
@@ -126,9 +128,9 @@ bool WorldZExtent(const TGeoShape* shape, const TGeoHMatrix& toWorld, double& zc
 // `delete shape` is not enough for booleans: ~TGeoCompositeShape deletes its
 // TGeoBoolNode, but ~TGeoBoolNode leaves the operand shapes and matrices
 // alone, and ~TGeoScaledShape leaves its inner shape and TGeoScale alone. Every
-// source emits shapes whose whole tree is newly allocated for that emit, so this
-// frees all of it (never gGeoIdentity, never a borrowed shape -- see below),
-// unregistering matrices quietly first. Call it with the same gGeoManager
+// source builds the emitted tree for that emit, apart from borrowed shapes it
+// may wrap (see below), so this frees all of it except gGeoIdentity and borrowed
+// shapes, unregistering matrices quietly first. Call it with the same gGeoManager
 // current as when the tree was built: registered matrices are removed from the
 // current manager's list.
 void DeleteShapeTree(TGeoShape* shape);

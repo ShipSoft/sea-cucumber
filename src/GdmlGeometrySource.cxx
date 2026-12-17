@@ -162,8 +162,8 @@ bool cloneOperand(const TGeoShape* shape, const TGeoMatrix* m, const Diag& k, TG
 
 // Rebuild a boolean scaled by diag(@p k): scaled operands, scaled placements,
 // and a bare TGeoCompositeShape on top -- never a scale wrapper around a
-// boolean, which nothing downstream can mesh. Every node is new, so the result
-// is freed with DeleteShapeTree.
+// boolean, which nothing downstream can mesh. Free the result with
+// DeleteShapeTree: an operand may wrap a borrowed shape (see cloneDiag).
 TGeoShape* cloneComposite(const TGeoCompositeShape* c, const Diag& k) {
     const TGeoBoolNode* node = c->GetBoolNode();
     if (!node) return nullptr;
@@ -518,10 +518,11 @@ TGeoShape* cloneUniform(const TGeoShape* s, double f) {
     return nullptr;  // no exact copy for this type: the caller borrows the original
 }
 
-// Deep copy of @p s scaled by diag(@p k). Booleans come back as bare
+// Copy of @p s scaled by diag(@p k). Booleans come back as bare
 // TGeoCompositeShapes (see cloneComposite); scale wrappers are folded into the
-// scale; everything else is an exact copy, wrapped in a TGeoScale only when the
-// scale is non-uniform or mirrors.
+// scale; everything else is an exact copy (wrapped in a TGeoScale only when the
+// scale is non-uniform or mirrors) or, for types with no exact copy, the
+// borrowed original wrapped in a TGeoScale (below).
 TGeoShape* cloneDiag(const TGeoShape* s, const Diag& k) {
     if (!s) return nullptr;
     if (const auto* c = dynamic_cast<const TGeoCompositeShape*>(s)) return cloneComposite(c, k);
