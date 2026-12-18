@@ -1,0 +1,194 @@
+# SPDX-FileCopyrightText: CERN for the benefit of the SHiP Collaboration
+# SPDX-License-Identifier: LGPL-3.0-or-later
+name: Update web data with new geometry artifact
+
+on:
+  # Fetches latest geometry when any updates on main
+  push:
+    branches: [main]
+
+  # Sent by ShipSoft/Geometry's build-test workflow after each push to main.
+  repository_dispatch:
+    types: [geometry-artifact-ready]
+
+  # Manual runs, e.g. to test this workflow or rebuild from an older geometry.
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: >-
+          ShipSoft/Geometry workflow run ID that uploaded the artifact.
+          NOTE! Requires the artifacts of the old run to exists, which
+          is currently 30 days.
+        type: string
+      sha:
+        description: Geometry commit SHA the artifact was built from
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: updated-geometry
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create Geometry app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ShipSoft
+          repositories: Geometry
+          permission-actions: read
+
+      - name: Resolve Geometry build
+        id: geometry
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+          INPUT_SHA: ${{ inputs.sha }}
+          DISPATCH_RUN_ID: ${{ github.event.client_payload.run_id }}
+          DISPATCH_SHA: ${{ github.event.client_payload.sha }}
+          DISPATCH_ARTIFACT: ${{ github.event.client_payload.artifact_name }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$EVENT_NAME" == "repository_dispatch" ]]; then
+            RUN_ID="$DISPATCH_RUN_ID"
+            SHA="$DISPATCH_SHA"
+            ARTIFACT="${DISPATCH_ARTIFACT:-ship_geometry-$DISPATCH_SHA}"
+
+          elif [[ -n "$INPUT_RUN_ID" || -n "$INPUT_SHA" ]]; then
+            [[ -n "$INPUT_RUN_ID" && -n "$INPUT_SHA" ]] || {
+              echo "::error::Provide both run_id and sha."
+              exit 1
+            }
+            RUN_ID="$INPUT_RUN_ID"
+            SHA="$INPUT_SHA"
+            ARTIFACT="ship_geometry-$SHA"
+
+          else
+            RUN=$(gh run list \
+              -R ShipSoft/Geometry \
+              --workflow build-test.yml \
+              --branch main \
+              --event push \
+              --status success \
+              --limit 1 \
+              --json databaseId,headSha | jq -e '.[0]')
+
+            RUN_ID=$(jq -r '.databaseId' <<< "$RUN")
+            SHA=$(jq -r '.headSha' <<< "$RUN")
+            ARTIFACT="ship_geometry-$SHA"
+          fi
+
+          [[ -n "$RUN_ID" && -n "$SHA" ]] || {
+            echo "::error::Could not resolve Geometry build."
+            exit 1
+          }
+
+          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "artifact=$ARTIFACT" >> "$GITHUB_OUTPUT"
+
+          echo "Using Geometry run $RUN_ID ($SHA)"
+
+      - name: Download Geometry artifact
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.geometry.outputs.artifact }}
+          path: .
+          repository: ShipSoft/Geometry
+          run-id: ${{ steps.geometry.outputs.run_id }}
+          github-token: ${{ steps.app-token.outputs.token }}
+
+      - name: Check Geometry artifact
+        id: check
+        if: steps.download.outcome == 'success'
+        continue-on-error: true
+        run: test -s ship_geometry.db
+
+      # Fallback only when the artifact is missing, expired or invalid.
+      # Only prepare the Geometry build environment when necessary.
+      - name: Checkout Geometry source
+        if: >-
+          steps.download.outcome != 'success' ||
+          steps.check.outcome != 'success'
+        uses: actions/checkout@v7
+        with:
+          repository: ShipSoft/Geometry
+          ref: ${{ steps.geometry.outputs.sha }}
+          path: Geometry
+          persist-credentials: false
+
+      - name: Setup Geometry Pixi
+        if: >-
+          steps.download.outcome != 'success' ||
+          steps.check.outcome != 'success'
+        uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          manifest-path: Geometry/pixi.toml
+          # Normally this would be rare, so lets just not cache things when we do the
+          # occasional geometry build.
+          cache: false
+
+      - name: Build Geometry from source
+        if: >-
+          steps.download.outcome != 'success' ||
+          steps.check.outcome != 'success'
+        working-directory: Geometry
+        run: |
+          pixi run geometry
+          test -s build/ship_geometry.db
+          cp build/ship_geometry.db ../ship_geometry.db
+
+      - uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          cache: true
+
+      - name: Generate demo events
+        run: pixi run demo-event --geometry ship_geometry.db
+
+      - name: Generate web display data
+        run: |
+          test -s demo_events.root
+          pixi run web-data \
+            --geometry ship_geometry.db \
+            --data demo_events.root \
+            --view views/default.toml
+          test -s web/data/manifest.json
+
+      - name: Upload website artifact
+        id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: website
+          path: web/
+          retention-days: 7
+
+      - name: Trigger GitLab pipeline
+        env:
+          CERN_GITLAB_TRIGGER_TOKEN: ${{ secrets.CERN_GITLAB_TRIGGER_TOKEN }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          GEOMETRY_SHA: ${{ steps.geometry.outputs.sha }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          curl --fail --request POST \
+            --form "token=$CERN_GITLAB_TRIGGER_TOKEN" \
+            --form "ref=master" \
+            --form "variables[GITHUB_ARTIFACT_ID]=$ARTIFACT_ID" \
+            --form "variables[SC_GEOMETRY_SHA]=$GEOMETRY_SHA" \
+            --form "variables[SC_COMMIT_SHA]=$COMMIT_SHA" \
+            "https://gitlab.cern.ch/api/v4/projects/252969/trigger/pipeline"
