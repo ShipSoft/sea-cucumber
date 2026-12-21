@@ -12,7 +12,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { DataSource } from "./data.js";
 import { SCHEMES, DEFAULT_SCHEME, schemeOf } from "./schemes.js";
-import { loadPrefs, patchPrefs, clearPrefs, hasPrefs } from "./prefs.js";
+import { loadPrefs, savePrefs, changedFrom, clearPrefs, hasPrefs } from "./prefs.js";
 
 const COL = {
   earth: 0x34240f, // panel background
@@ -452,6 +452,9 @@ let activeScheme = DEFAULT_SCHEME;
 // asked for. Kept so "Revert" has something to go back to without a reload.
 let configUi = {};
 let configScheme = DEFAULT_SCHEME;
+// Sizes and menu width as the config alone gives them (set at boot, before this
+// browser's preferences go on top).
+let configAppearance = null;
 // The scheme this browser starts in: the stored preference if there is one,
 // otherwise the config's.
 let defaultScheme = DEFAULT_SCHEME;
@@ -1033,16 +1036,13 @@ function refreshSchemeUI() {
 
 // "Set as default" covers the whole appearance block, not the scheme alone --
 // the text sizes and menu width have no other affordance to save them, and the
-// buttons' titles say as much.
+// buttons' titles say as much. The scheme is always stored, because the viewer
+// picked it; sizes and width only where they differ from the config.
 const schemeDefaultBtn = $("schemeDefault");
 if (schemeDefaultBtn) schemeDefaultBtn.addEventListener("click", () => {
-  const fonts = {};
-  for (const c of FONT_CATEGORIES) fonts[c.key] = categorySize(c.key);
-  const ok = patchPrefs({
+  const ok = savePrefs({
     scheme: activeScheme,
-    font_scale: fontScale,
-    fonts,
-    sidebar_width: sidebarWidth(),
+    ...changedFrom(configAppearance, currentAppearance()),
   });
   if (!ok) { setStatus("This browser won't let the page store settings."); return; }
   defaultScheme = activeScheme;
@@ -1071,6 +1071,13 @@ if (schemeRevertBtn) schemeRevertBtn.addEventListener("click", () => {
   setStatus("Back to the config's appearance.");
   setTimeout(() => setStatus(""), 2500);
 });
+
+// The sizes and menu width in force right now.
+function currentAppearance() {
+  const fonts = {};
+  for (const c of FONT_CATEGORIES) fonts[c.key] = categorySize(c.key);
+  return { font_scale: fontScale, fonts, sidebar_width: sidebarWidth() };
+}
 
 // The [ui] block the producer baked into manifest.json.
 function applyConfigUi() {
@@ -1343,6 +1350,7 @@ function tick() {
     configUi = data.ui || {};
     configScheme = schemeOf(configUi.color_scheme) ? configUi.color_scheme : DEFAULT_SCHEME;
     applyConfigUi();
+    configAppearance = currentAppearance();
 
     const prefs = loadPrefs();
     if (prefs.font_scale) setFontScale(prefs.font_scale);

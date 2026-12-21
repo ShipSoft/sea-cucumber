@@ -15,6 +15,8 @@
 // view config alone (see the note in main.js).
 //
 // Shape: { version: 1, scheme, font_scale, fonts: {category: px}, sidebar_width }
+// Every field but the scheme is there only if it differs from the config, so
+// that a later change to the config still reaches this browser.
 
 export const PREFS_KEY = "sea_cucumber.appearance.v1";
 const PREFS_VERSION = 1;
@@ -67,20 +69,29 @@ export function hasPrefs() {
   return Object.keys(prefs).length > 0;
 }
 
-// Merge `patch` into what is already stored. `fonts` merges one level deeper so
-// setting one category doesn't drop the others.
-export function patchPrefs(patch) {
+// Replace what is stored. Not a merge: a setting the viewer has put back to the
+// config's value is absent from `prefs` and must not linger.
+export function savePrefs(prefs) {
   const s = storage();
   if (!s) return false;
-  const cur = loadPrefs();
-  const next = { ...cur, ...patch, version: PREFS_VERSION };
-  if (patch.fonts) next.fonts = { ...(cur.fonts || {}), ...patch.fonts };
   try {
-    s.setItem(PREFS_KEY, JSON.stringify(next));
+    s.setItem(PREFS_KEY, JSON.stringify({ ...prefs, version: PREFS_VERSION }));
     return true;
   } catch (_) {
     return false;   // quota exceeded, or storage disabled mid-session
   }
+}
+
+// The parts of appearance `now` that differ from `base` (both of the shape
+// above, without the scheme).
+export function changedFrom(base, now) {
+  const out = {};
+  if (now.font_scale !== base.font_scale) out.font_scale = now.font_scale;
+  if (now.sidebar_width !== base.sidebar_width) out.sidebar_width = now.sidebar_width;
+  const fonts = {};
+  for (const [k, v] of Object.entries(now.fonts)) if (v !== base.fonts[k]) fonts[k] = v;
+  if (Object.keys(fonts).length) out.fonts = fonts;
+  return out;
 }
 
 // True when the browser no longer remembers anything; false when it still does,

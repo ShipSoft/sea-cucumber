@@ -209,8 +209,8 @@ Camera buttons (3D / Side / Front / Top) reorient the selected view (else main).
 Clicking the main view deselects.
 
 Under **Colour scheme**, picking from the dropdown recolours everything live but
-is not remembered. **Set as default** stores the scheme, the text sizes and the
-menu width in *this browser* — the ★ in the dropdown and the caption below it
+is not remembered. **Set as default** stores the scheme, and the text sizes and
+menu width that differ from the config, in *this browser* — the ★ in the dropdown and the caption below it
 mark what the page will open in, and where that came from. **Revert** throws
 that away and puts the config file's appearance back, live. Nothing is written
 to disk: the browser and the machine that ran `make_web_data` need not be the
