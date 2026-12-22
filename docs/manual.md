@@ -137,8 +137,9 @@ Each region becomes a zoom panel in the web frontend:
 - `xmin`/`xmax`, `ymin`/`ymax`, `zmin`/`zmax` — any subset; the panel shows only
   what is inside every axis window that is set. A region needs at least one
   window to be emitted.
-- `camera` — `"side"`/`"xz"` (looking along y), `"front"`/`"xy"` (along z,
-  beam's-eye), `"top"`/`"xy0"`, `"3d"`.
+- `camera` — `"side"`/`"zy"` (looking along x), `"top"`/`"xz"` (along y),
+  `"front"`/`"xy"` (along z, beam's-eye), `"3d"`. The plane names work in either
+  order.
 - `panel_x`/`panel_y`/`panel_w`/`panel_h` — the panel's initial placement.
 
 Some keys are still accepted but have no effect:
