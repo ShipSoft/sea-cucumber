@@ -1,7 +1,8 @@
 <!-- SPDX-FileCopyrightText: CERN for the benefit of the SHiP Collaboration -->
 <!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
 # Changelog
-
+## Unreleased
+- Jump to any exported event by typing its number into the event counter.
 ## [0.1.0] - unreleased
 ### Added
 - Standalone REve event display reading the official SHiP data model (RNTuple)

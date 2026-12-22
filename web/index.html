@@ -39,7 +39,10 @@
           <h2 class="ctl__h">Event</h2>
           <div class="nav">
             <button id="prev" class="btn" title="Previous event">&#8592;</button>
-            <span class="counter"><span id="evNum">–</span> / <span id="evMax">–</span></span>
+            <span class="counter">
+              <input id="evNum" class="counter__input" type="text" inputmode="numeric" value="0" title="Click to jump to event" />
+              / <span id="evMax">–</span>
+            </span>
             <button id="next" class="btn" title="Next event">&#8594;</button>
           </div>
           <dl class="readout">
