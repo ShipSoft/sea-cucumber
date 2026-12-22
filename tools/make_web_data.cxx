@@ -45,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "ArgParse.h"
 #include "GeometryCommon.h"
 #include "GeometryInventory.h"
 #include "GeometrySourceFactory.h"
@@ -156,7 +157,7 @@ int main(int argc, char* argv[]) {
     bool inspectAll = false;           // list every instance instead of aggregating
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        auto nxt = [&]() { return (i + 1 < argc) ? argv[++i] : ""; };
+        auto nxt = [&]() { return SHiP::display::args::NextValue(argc, argv, i, a.c_str()); };
         if (a == "--geometry")
             geometry = nxt();
         else if (a == "--data")
@@ -194,6 +195,9 @@ int main(int argc, char* argv[]) {
         } else if (a == "-h" || a == "--help") {
             std::cout << kUsage;
             return 0;
+        } else {
+            std::cerr << "error: unknown option '" << a << "' (see --help)\n";
+            return 2;
         }
     }
     if (!geometry.empty() && inspectDepth >= 0) {
@@ -280,24 +284,11 @@ int main(int argc, char* argv[]) {
     try {
         const auto src = SHiP::display::MakeGeometrySource(geometry, opt);
         src->provide([&](const std::string& name, TGeoShape* shape, const TGeoHMatrix& g, int) {
-            // Colour: an explicit per-volume match colour from the config wins;
-            // otherwise pick from a curated palette by hashing the name. It is
-            // blue-dominant (six blues) with a cream and a muted purple worked
-            // in for variety, and deliberately excludes the bright hit pink
-            // (#C64284) so hits stay clearly visible against the geometry.
-            static const char* kPalette[] = {"#0A1F44", "#12305F", "#20428A", "#3A6BBF",
-                                             "#6E97D6", "#A9C4E8", "#E8CFA0", "#7A6A9E"};
-            const std::string matched = view.colorForVolume(name);
-            std::string color = matched;
-            if (matched == view.geometry.default_color) {
-                std::size_t h = 1469598103934665603ull;  // FNV-1a over the name
-                for (char c : name) {
-                    h ^= static_cast<unsigned char>(c);
-                    h *= 1099511628211ull;
-                }
-                color = kPalette[h % (sizeof(kPalette) / sizeof(kPalette[0]))];
-            }
-            const int transp = view.transparencyForVolume(name);
+            // Colour: an explicit per-volume style rule from the config wins;
+            // otherwise ViewConfig's fallback palette, hashed by name.
+            const SHiP::display::SubsystemStyle* st = view.styleForVolume(name);
+            const std::string color = st ? st->color : view.fallbackColorForVolume(name);
+            const int transp = st ? st->transparency : view.geometry.default_transparency;
             if (writeMesh(gj, name, shape, g, color, transp, firstMesh)) {
                 firstMesh = false;
                 ++nMesh;
@@ -320,6 +311,13 @@ int main(int argc, char* argv[]) {
     const std::int64_t nEv = source.numEvents();
     std::int64_t lo = 0, hi = nEv;
     if (eventIndex >= 0) {
+        // An index past the end reports itself instead of quietly writing no
+        // event at all (eventIndex >= 0 is checked while parsing, and the
+        // bound also keeps `eventIndex + 1` from overflowing).
+        if (eventIndex >= nEv) {
+            std::cerr << "error: --events " << eventIndex << " is outside [0, " << nEv << ")\n";
+            return 2;
+        }
         lo = eventIndex;
         hi = eventIndex + 1;
     }
@@ -398,7 +396,7 @@ int main(int argc, char* argv[]) {
             mj << "\"" << kAx[ax] << "\":[" << r.wmin[ax] << "," << r.wmax[ax] << "]";
         }
         mj << "}";  // close window
-        // Optional panel layout (CSS px). Emitted only when set, so the client
+        // Optional panel layout (% of the viewport). Emitted only when set, so the client
         // can fall back to a default cascade otherwise.
         if (r.panel_x >= 0 || r.panel_y >= 0 || r.panel_w >= 0 || r.panel_h >= 0) {
             mj << ",\"panel\":{";

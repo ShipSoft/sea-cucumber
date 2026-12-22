@@ -60,3 +60,33 @@ add_test(
         ${make_web_data_cli} "-DARGS=--events 3x"
         "-DEXPECT_STDERR=--events expects .*'3x'" -P ${expect_cli}
 )
+add_executable(test_name_pattern test_name_pattern.cpp)
+target_link_libraries(test_name_pattern PRIVATE sea_cucumber_core)
+add_test(NAME name_pattern COMMAND test_name_pattern)
+
+add_executable(test_view_config test_view_config.cpp)
+target_link_libraries(test_view_config PRIVATE sea_cucumber_core)
+add_test(NAME view_config COMMAND test_view_config)
+
+# Numeric flags that must be finite and positive are rejected at parse time,
+# before any ROOT or geometry work, so these need no input files.
+foreach(val nan inf 0 -1)
+    add_test(
+        NAME args_down_min_rejects_${val}
+        COMMAND make_demo_event --down-min ${val}
+    )
+    set_tests_properties(
+        args_down_min_rejects_${val}
+        PROPERTIES PASS_REGULAR_EXPRESSION "needs a finite, positive value"
+    )
+endforeach()
+foreach(val 0 -3)
+    add_test(
+        NAME args_events_rejects_${val}
+        COMMAND make_demo_event --events ${val}
+    )
+    set_tests_properties(
+        args_events_rejects_${val}
+        PROPERTIES PASS_REGULAR_EXPRESSION "needs a finite, positive value"
+    )
+endforeach()
