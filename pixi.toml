@@ -69,7 +69,7 @@ SHIPGEOMETRY_ROOT = "$CONDA_PREFIX"
 
 # --- lint: prek-driven, matching the other SHiP repos ------------------------
 [feature.lint.dependencies]
-prek = "*"
+prek = ">=0.6.1"
 python = ">=3.11"
 clang-format = "23.*"
 codespell = "*"
@@ -85,7 +85,22 @@ gersemi = "==0.29.1"
 [feature.lint.tasks]
 # `pixi run lint` (pixi auto-selects the lint environment for this task).
 lint = "prek run --all-files"
-install-hooks = "prek install --hook-type pre-commit --hook-type commit-msg"
+# Install the git hooks and route them through `pixi run` so the conda-provided
+# hook tools are on PATH at commit time (required on NixOS, where the tools are
+# not runnable without pixi activation).
+# --git-dir makes prek write hook files. Otherwise it registers the hooks in the
+# git config if the git in this environment is 2.54 or later, and an older git
+# outside it ignores them. It also bypasses core.hooksPath, so stop if that points
+# elsewhere, and first remove hooks registered in the git config, which prek
+# refuses to install over.
+install-hooks = '''
+test "$(git rev-parse --path-format=absolute --git-path hooks)" = "$(git rev-parse --path-format=absolute --git-common-dir)/hooks" ||
+  (echo "core.hooksPath points outside this repository's hooks directory; unset it first" >&2 && exit 1) &&
+prek uninstall --scope repo --hook-type pre-commit --hook-type commit-msg &&
+prek install --hook-type pre-commit --hook-type commit-msg \
+  --hook-command 'pixi run -e lint prek' \
+  --git-dir "$(git rev-parse --git-common-dir)"
+'''
 
 [environments]
 lint = { features = ["lint"], solve-group = "lint" }
