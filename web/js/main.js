@@ -34,6 +34,12 @@ class Panel {
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1e6);
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
+    // Zoom towards the point under the mouse, not the orbit centre (#10).
+    this.controls.zoomToCursor = true;
+    // Double-click sets the orbit centre (#23).
+    this.canvas.addEventListener("dblclick", (e) => {
+      if (!pickMode) this.pivotAt(e.clientX, e.clientY);
+    });
     // Render on demand, not every frame. A flat-out requestAnimationFrame loop
     // over four WebGL contexts pegs the CPU/GPU even when nothing moves (which
     // is what made the page sluggish). Instead we redraw only when the user
@@ -159,6 +165,40 @@ class Panel {
     this.camera.far = d * 100;
     this.camera.updateProjectionMatrix();
     this.controls.target.copy(c);
+    this.controls.update();
+    this.invalidate();
+  }
+
+  // Rotate around the point under (clientX, clientY): the nearest visible
+  // geometry surface, or else the point at the current orbit centre's depth.
+  // The camera moves by the same shift, so the point comes to the middle of
+  // the view without changing the viewing direction or distance.
+  pivotAt(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -(((clientY - rect.top) / rect.height) * 2 - 1)
+    );
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const shown = (o) => {
+      for (; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    };
+    // Look through mostly transparent volumes such as the cavern.
+    const solid = (m) => !m.transparent || m.opacity >= 0.5;
+    const hit = ray.intersectObject(this.gGeo, true)
+      .find((h) => h.object.isMesh && shown(h.object) && solid(h.object.material));
+    let p = hit ? hit.point : null;
+    if (!p) {
+      const fwd = this.camera.getWorldDirection(new THREE.Vector3());
+      const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(fwd, this.controls.target);
+      p = ray.ray.intersectPlane(plane, new THREE.Vector3());
+    }
+    if (!p) return;
+    const shift = p.clone().sub(this.controls.target);
+    this.camera.position.add(shift);
+    this.controls.target.copy(p);
     this.controls.update();
     this.invalidate();
   }
