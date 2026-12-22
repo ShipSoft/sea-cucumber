@@ -81,6 +81,14 @@ pixi run web        # open http://localhost:8080
 `web/data`), `--events all|<i>`, `--depth <n>` (walk depth, default 4),
 `--max-shapes <n>` (cap, default 20000).
 
+It is possible to launch data-only runs and geometry-only runs:
+```
+pixi run web-data --geometry files/ship_geometry.db --view views/default.toml
+pixi run web-data --data files/llp_display.root
+```
+
+Please make sure matching geometry and data files are present before launching `pixi run web`.
+
 ---
 
 ## 3. Inspecting the geometry

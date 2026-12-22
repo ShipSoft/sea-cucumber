@@ -4,6 +4,7 @@
 
 ## [0.1.0] - unreleased
 ### Added
+- make_web_data accepts --geometry or --data on its own
 - Standalone REve event display reading the official SHiP data model (RNTuple)
   and GeoModel `.db` geometry.
 - `IEventSource` / `RNTupleEventSource`: tolerant reader of the `events` ntuple
