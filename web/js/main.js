@@ -19,6 +19,14 @@ const COL = {
   pinkLt: 0xeda9c8, // decay vertex
 };
 
+// Camera names from the view config, mapped onto the presets in Panel.frame().
+// Plane names are the plane on screen, in either order.
+const CAMERA_ALIASES = {
+  zy: "side", yz: "side",
+  xz: "top", zx: "top",
+  xy: "front", yx: "front",
+};
+
 const $ = (id) => document.getElementById(id);
 const setStatus = (html) => { $("status").innerHTML = html || ""; };
 
@@ -141,8 +149,11 @@ class Panel {
     this.invalidate();
   }
 
-  // Frame the current geometry box from a named direction.
-  frame(view) {
+  // Frame the current geometry box from a named direction: a preset name or
+  // one of the plane names in CAMERA_ALIASES, so a region's `camera` from the
+  // view config works here.
+  frame(name) {
+    const view = CAMERA_ALIASES[name] || name;
     const c = this.box.getCenter(new THREE.Vector3());
     const size = this.box.getSize(new THREE.Vector3());
     const r = Math.max(size.x, size.y, size.z, 1) * 0.5;
