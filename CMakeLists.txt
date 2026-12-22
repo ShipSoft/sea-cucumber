@@ -58,6 +58,7 @@ add_library(
     src/GeometryInventory.cxx
     src/ShapeMesh.cxx
     src/ViewConfig.cxx
+    src/UserConfig.cxx
 )
 
 target_include_directories(

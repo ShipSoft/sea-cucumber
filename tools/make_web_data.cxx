@@ -52,18 +52,24 @@
 #include "IEventSource.h"
 #include "RNTupleEventSource.h"
 #include "ShapeMesh.h"
+#include "UserConfig.h"
 #include "ViewConfig.h"
 
 namespace {
 
 constexpr const char* kUsage =
     "Usage: make_web_data --geometry ship.db|ship.gdml --data events.root "
-    "[--view v.toml] [--out web/data] [--events all|<i>] "
-    "[--depth 4] [--max-shapes 20000]\n"
+    "[--view v.toml] [--config c.toml] [--no-config] [--out web/data] "
+    "[--events all|<i>] [--depth 4] [--max-shapes 20000]\n"
     "       make_web_data --geometry ship.db|ship.gdml --inspect [depth] "
     "[--inspect-match <pat>] [--inspect-all]\n"
     "           list the geometry's volumes (name, count, z span) and exit; "
-    "<pat> is a regex or glob, e.g. \"*snd*\"\n";
+    "<pat> is a regex or glob, e.g. \"*snd*\"\n"
+    "  --config     user config to apply over the view's [ui] block;\n"
+    "               without it the usual paths are searched\n"
+    "               ($SEA_CUCUMBER_CONFIG, ./sea_cucumber.toml,\n"
+    "               $XDG_CONFIG_HOME/sea_cucumber/config.toml, ...)\n"
+    "  --no-config  skip that search entirely\n";
 
 // Parse all of @p s as an integer of type T; @p out is left alone on failure.
 // Rejects an empty token, trailing characters ("4x"), a value out of range
@@ -148,7 +154,8 @@ bool writeMesh(std::ofstream& out, const std::string& name, TGeoShape* shape, co
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    std::string geometry, dataFile, viewFile, outDir = "web/data";
+    std::string geometry, dataFile, viewFile, configFile, outDir = "web/data";
+    bool noConfig = false;
     std::int64_t eventIndex = -1;      // --events <i>; -1 = all
     int webDepth = 4;                  // deeper than the envelope pass; -1 = unlimited
     std::size_t webMaxShapes = 20000;  // keep geometry.json a sane size
@@ -164,6 +171,10 @@ int main(int argc, char* argv[]) {
             dataFile = nxt();
         else if (a == "--view")
             viewFile = nxt();
+        else if (a == "--config")
+            configFile = nxt();
+        else if (a == "--no-config")
+            noConfig = true;
         else if (a == "--out")
             outDir = nxt();
         else if (a == "--events") {
@@ -200,6 +211,23 @@ int main(int argc, char* argv[]) {
             return 2;
         }
     }
+
+    // The user config can supply --view / --geometry, so it is read first; an
+    // explicit flag still wins. Its [ui] block then lands on top of the view
+    // config, and make_web_data bakes the result into manifest.json.
+    SHiP::display::UserDefaults defaults;
+    SHiP::display::ViewConfig view;
+    try {
+        defaults = SHiP::display::LoadUserDefaults(configFile, noConfig);
+        if (viewFile.empty()) viewFile = defaults.view;
+        view = SHiP::display::LoadViewConfig(viewFile);
+        SHiP::display::ApplyUserConfig(configFile, view, noConfig);
+    } catch (const std::exception& e) {
+        std::cerr << "error: " << e.what() << "\n";
+        return 2;
+    }
+    if (geometry.empty()) geometry = defaults.geometry;
+
     if (!geometry.empty() && inspectDepth >= 0) {
         try {
             SHiP::display::PrintGeometryInventory(geometry, inspectDepth, inspectMatch, inspectAll);
@@ -214,8 +242,6 @@ int main(int argc, char* argv[]) {
                      "--geometry)\n";
         return 2;
     }
-
-    const SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile);
 
     // Best-effort: copy the square logo next to the served page so the sidebar
     // and favicon find it at web/logo/sc.png, and mirror the repo's configs/
