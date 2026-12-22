@@ -311,6 +311,13 @@ int main(int argc, char* argv[]) {
     const std::int64_t nEv = source.numEvents();
     std::int64_t lo = 0, hi = nEv;
     if (eventIndex >= 0) {
+        // An index past the end reports itself instead of quietly writing no
+        // event at all (eventIndex >= 0 is checked while parsing, and the
+        // bound also keeps `eventIndex + 1` from overflowing).
+        if (eventIndex >= nEv) {
+            std::cerr << "error: --events " << eventIndex << " is outside [0, " << nEv << ")\n";
+            return 2;
+        }
         lo = eventIndex;
         hi = eventIndex + 1;
     }
