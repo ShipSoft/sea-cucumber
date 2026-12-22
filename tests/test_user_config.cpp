@@ -95,6 +95,7 @@ int indexOf(const std::vector<std::string>& hay, const std::string& needle) {
 
 int main() {
     using SHiP::display::ApplyUserConfig;
+    using SHiP::display::LoadUserDefaults;
     using SHiP::display::ResolveUserConfigFiles;
     using SHiP::display::UserConfigCandidates;
 
@@ -171,6 +172,17 @@ int main() {
         check(threw, "missing --config throws");
     }
 
+    // So is an explicit --config that --no-config would ignore.
+    {
+        bool threw = false;
+        try {
+            ResolveUserConfigFiles(userCfg, /*skip=*/true);
+        } catch (const std::exception&) {
+            threw = true;
+        }
+        check(threw, "--config with --no-config throws");
+    }
+
     // A stale $SEA_CUCUMBER_CONFIG only warns, and the rest still applies.
     {
         setenv("SEA_CUCUMBER_CONFIG", (root / "gone.toml").c_str(), 1);
@@ -201,7 +213,7 @@ int main() {
     {
         SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile.string());
         const std::string dbBefore = view.geometry.db_file;
-        ApplyUserConfig("", view);
+        ApplyUserConfig(ResolveUserConfigFiles(""), view);
         check(view.ui_color_scheme == "dracula", "user config overrides the view's color_scheme");
         check(view.ui_fonts["menu"] == 16, "user config overrides one font category");
         check(view.ui_fonts["brand"] == 15, "font categories merge per key");
@@ -213,17 +225,25 @@ int main() {
     // --no-config skips the search entirely.
     {
         SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile.string());
-        ApplyUserConfig("", view, /*skip=*/true);
+        ApplyUserConfig(ResolveUserConfigFiles("", /*skip=*/true), view);
         check(view.ui_color_scheme == "ship_original", "--no-config leaves the view config alone");
     }
 
     // [defaults] is read separately, before the view config loads.
     {
         write(userCfg, "[defaults]\nview = \"v.toml\"\ngeometry = \"g.db\"\n");
-        const auto d = SHiP::display::LoadUserDefaults("");
-        check(d.view == "v.toml", "[defaults] view");
-        check(d.geometry == "g.db", "[defaults] geometry");
-        check(SHiP::display::LoadUserDefaults("", /*skip=*/true).view.empty(),
+        const auto d = LoadUserDefaults(ResolveUserConfigFiles(""));
+        const fs::path dir = fs::path(userCfg).parent_path();
+        check(d.view == (dir / "v.toml").string(), "relative view is taken from the config's dir");
+        check(d.geometry == "g.db", "geometry that is not beside the config stays as written");
+        write(dir / "g.db", "x");
+        check(LoadUserDefaults(ResolveUserConfigFiles("")).geometry == (dir / "g.db").string(),
+              "relative geometry beside the config is found");
+        write(userCfg, "[defaults]\nview = \"/abs/v.toml\"\ngeometry = \"/abs/g.db\"\n");
+        const auto abs = LoadUserDefaults(ResolveUserConfigFiles(""));
+        check(abs.view == "/abs/v.toml" && abs.geometry == "/abs/g.db",
+              "absolute paths stay as written");
+        check(LoadUserDefaults(ResolveUserConfigFiles("", /*skip=*/true)).view.empty(),
               "--no-config skips [defaults]");
     }
 
@@ -232,7 +252,7 @@ int main() {
         write(userCfg, "defaults = \"v.toml\"\n");
         std::ostringstream err;
         auto* const old = std::cerr.rdbuf(err.rdbuf());
-        const auto d = SHiP::display::LoadUserDefaults("");
+        const auto d = LoadUserDefaults(ResolveUserConfigFiles(""));
         std::cerr.rdbuf(old);
         check(d.view.empty() && d.geometry.empty(), "non-table [defaults] is ignored");
         check(err.str().find("[defaults] is not a table") != std::string::npos,
@@ -243,7 +263,7 @@ int main() {
     {
         write(userCfg, "this is not = = toml\n");
         SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile.string());
-        ApplyUserConfig("", view);
+        ApplyUserConfig(ResolveUserConfigFiles(""), view);
         check(view.ui_color_scheme == "ship_original", "unparsable config is skipped");
     }
 

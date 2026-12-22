@@ -46,7 +46,9 @@ heading = 14
 # brand = 15
 
 # Flags you would otherwise type on every command. A real --view / --geometry
-# still wins.
+# still wins. A relative path is taken from this file's directory, so use an
+# absolute one in ~/.config. A geometry file that is not there is looked up as
+# --geometry would: in the current directory, then $SHIPGEOMETRY_ROOT.
 # [defaults]
 # view = "views/default.toml"
 # geometry = "ship_geometry.db"

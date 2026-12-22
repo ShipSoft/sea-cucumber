@@ -224,10 +224,11 @@ int main(int argc, char* argv[]) {
     SHiP::display::UserDefaults defaults;
     SHiP::display::ViewConfig view;
     try {
-        defaults = SHiP::display::LoadUserDefaults(configFile, noConfig);
+        const auto configs = SHiP::display::ResolveUserConfigFiles(configFile, noConfig);
+        defaults = SHiP::display::LoadUserDefaults(configs);
         if (viewFile.empty()) viewFile = defaults.view;
         view = SHiP::display::LoadViewConfig(viewFile);
-        SHiP::display::ApplyUserConfig(configFile, view, noConfig);
+        SHiP::display::ApplyUserConfig(configs, view);
     } catch (const std::exception& e) {
         std::cerr << "error: " << e.what() << "\n";
         return 2;

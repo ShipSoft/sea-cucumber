@@ -179,10 +179,14 @@ first:
 Every one of those that exists is applied, lowest first, each overriding only
 the keys it sets — a config with a single `[ui.fonts]` entry leaves the other
 categories alone. The whole stack lands on top of the view config, so your
-`color_scheme` beats the view file's. `--no-config` skips the search.
+`color_scheme` beats the view file's. `--no-config` skips the search,
+and cannot be combined with `--config`.
 
 It may set `[ui]`/`[ui.fonts]`, plus `[defaults]` with `view` and `geometry` to
-save typing those flags (a real flag still wins). Any other table is named on
+save typing those flags (a real flag still wins). A relative path there is taken
+from the config file's own directory, wherever you start the tool. A `geometry`
+that is not in that directory is looked up as `--geometry` would be, in the
+current directory and then under `$SHIPGEOMETRY_ROOT`. Any other table is named on
 stderr and ignored: which volumes to draw and where the zoom regions sit is the
 view file's business, and a config under `~/.config` quietly swapping someone's
 geometry DB is how "works on my machine" starts.

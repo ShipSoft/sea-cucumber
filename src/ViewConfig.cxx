@@ -118,6 +118,10 @@ bool OverlayViewConfigFile(const std::string& path, ViewConfig& c, bool ui_only)
     // Name the caller in the log, so a broken ~/.config file does not look like
     // a broken view file.
     const char* tag = ui_only ? "[UserConfig]" : "[ViewConfig]";
+    if (!std::filesystem::is_regular_file(path)) {
+        std::cerr << tag << " '" << path << "': no such file -- ignoring it\n";
+        return false;
+    }
     toml::table tbl;
     try {
         tbl = toml::parse_file(path);

@@ -79,8 +79,15 @@ std::vector<std::string> UserConfigCandidates(const std::string& cliPath) {
     return out;
 }
 
-std::vector<std::string> ResolveUserConfigFiles(const std::string& cliPath) {
+std::vector<std::string> ResolveUserConfigFiles(const std::string& cliPath, bool skip) {
     namespace fs = std::filesystem;
+    if (skip) {
+        if (!cliPath.empty()) {
+            throw std::runtime_error("--config and --no-config cannot be combined");
+        }
+        std::cout << "[UserConfig] --no-config: using the view config alone\n";
+        return {};
+    }
     if (!cliPath.empty() && !fs::is_regular_file(cliPath)) {
         throw std::runtime_error("--config '" + cliPath + "': no such file");
     }
@@ -99,10 +106,10 @@ std::vector<std::string> ResolveUserConfigFiles(const std::string& cliPath) {
     return out;
 }
 
-UserDefaults LoadUserDefaults(const std::string& cliPath, bool skip) {
+UserDefaults LoadUserDefaults(const std::vector<std::string>& files) {
+    namespace fs = std::filesystem;
     UserDefaults d;
-    if (skip) return d;
-    for (const auto& path : ResolveUserConfigFiles(cliPath)) {
+    for (const auto& path : files) {
         toml::table tbl;
         try {
             tbl = toml::parse_file(path);
@@ -111,8 +118,15 @@ UserDefaults LoadUserDefaults(const std::string& cliPath, bool skip) {
         }
         if (const auto* node = tbl.get("defaults")) {
             if (const auto* t = node->as_table()) {
-                d.view = (*t)["view"].value_or(d.view);
-                d.geometry = (*t)["geometry"].value_or(d.geometry);
+                // operator/ keeps an absolute right-hand side as it is.
+                const fs::path dir = fs::path(path).parent_path();
+                if (const auto v = (*t)["view"].value<std::string>()) {
+                    d.view = v->empty() ? *v : (dir / *v).string();
+                }
+                if (const auto g = (*t)["geometry"].value<std::string>()) {
+                    const fs::path beside = dir / *g;
+                    d.geometry = fs::is_regular_file(beside) ? beside.string() : *g;
+                }
             } else {
                 // As for [ui] in OverlayViewConfigFile.
                 std::cerr << "[UserConfig] '" << path
@@ -123,12 +137,8 @@ UserDefaults LoadUserDefaults(const std::string& cliPath, bool skip) {
     return d;
 }
 
-void ApplyUserConfig(const std::string& cliPath, ViewConfig& c, bool skip) {
-    if (skip) {
-        std::cout << "[UserConfig] --no-config: using the view config alone\n";
-        return;
-    }
-    for (const auto& path : ResolveUserConfigFiles(cliPath)) {
+void ApplyUserConfig(const std::vector<std::string>& files, ViewConfig& c) {
+    for (const auto& path : files) {
         if (OverlayViewConfigFile(path, c, /*ui_only=*/true)) {
             std::cout << "[UserConfig] applied '" << path << "'\n";
         }

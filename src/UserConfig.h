@@ -44,24 +44,29 @@ namespace SHiP::display {
 /// testable without a filesystem. `cliPath` is --config and may be empty.
 std::vector<std::string> UserConfigCandidates(const std::string& cliPath);
 
-/// Those candidates that exist, lowest precedence first. Throws
-/// std::runtime_error when `cliPath` is non-empty and is not a file: an
-/// explicit --config that is not there is a mistake worth stopping for.
-std::vector<std::string> ResolveUserConfigFiles(const std::string& cliPath);
+/// Those candidates that exist, lowest precedence first. Call it once and hand
+/// the list to the two functions below, so each warning appears once.
+/// `skip` (from --no-config) returns an empty list without searching. Throws
+/// std::runtime_error when `cliPath` is non-empty and is not a file, or is
+/// combined with `skip`: an explicit --config that would go unused is a
+/// mistake worth stopping for.
+std::vector<std::string> ResolveUserConfigFiles(const std::string& cliPath, bool skip = false);
 
 /// What a user config may set that is needed *before* the view config loads.
-/// Empty means "not set"; command-line flags still win.
+/// Empty means "not set"; command-line flags still win. A relative path is
+/// taken from the directory of the config file that set it. `geometry` is left
+/// as written when there is no such file there, so a bare filename still goes
+/// through ResolveGeometryDbPath's search.
 struct UserDefaults {
     std::string view;      ///< [defaults] view     -- stands in for --view
     std::string geometry;  ///< [defaults] geometry -- stands in for --geometry
 };
 
-/// Read only [defaults] from the resolved stack. `skip` (from --no-config)
-/// returns an empty result without touching the filesystem.
-UserDefaults LoadUserDefaults(const std::string& cliPath, bool skip = false);
+/// Read only [defaults] from the files ResolveUserConfigFiles found.
+UserDefaults LoadUserDefaults(const std::vector<std::string>& files);
 
-/// Layer the resolved stack's [ui] block onto `c`.
-void ApplyUserConfig(const std::string& cliPath, ViewConfig& c, bool skip = false);
+/// Layer those files' [ui] blocks onto `c`.
+void ApplyUserConfig(const std::vector<std::string>& files, ViewConfig& c);
 
 }  // namespace SHiP::display
 
