@@ -45,6 +45,7 @@
 #include <utility>
 #include <vector>
 
+#include "ArgParse.h"
 #include "GeometryCommon.h"
 #include "GeometryInventory.h"
 #include "GeometrySourceFactory.h"
@@ -156,7 +157,7 @@ int main(int argc, char* argv[]) {
     bool inspectAll = false;           // list every instance instead of aggregating
     for (int i = 1; i < argc; ++i) {
         const std::string a = argv[i];
-        auto nxt = [&]() { return (i + 1 < argc) ? argv[++i] : ""; };
+        auto nxt = [&]() { return SHiP::display::args::NextValue(argc, argv, i, a.c_str()); };
         if (a == "--geometry")
             geometry = nxt();
         else if (a == "--data")
@@ -194,6 +195,9 @@ int main(int argc, char* argv[]) {
         } else if (a == "-h" || a == "--help") {
             std::cout << kUsage;
             return 0;
+        } else {
+            std::cerr << "error: unknown option '" << a << "' (see --help)\n";
+            return 2;
         }
     }
     if (!geometry.empty() && inspectDepth >= 0) {
