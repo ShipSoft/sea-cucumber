@@ -117,7 +117,8 @@ The view config drives the web producer. Globals:
 
 `include`, `exclude` (regex or glob), `default_color` (hex),
 `default_transparency`. Volumes matching a `[[style]]` get that colour;
-unmatched volumes get `default_color`. The walk depth comes from
+unmatched volumes get a deterministic colour picked from a fallback palette by
+hashing the name. The walk depth comes from
 `make_web_data --depth`, not from the view config.
 
 ### `[hits]` and `[decay]`
@@ -263,20 +264,22 @@ pixi run web-data --geometry files/ship_geometry.gdml --data files/llp_display.r
 
 ## 7. Versioning
 
-The version lives in the `VERSION` text file at the repo root, mirrored in
-`pixi.toml` (`[workspace] version`, per the ShipSoft pixi convention, readable
-with `pixi workspace version get`) and in `CITATION.cff`. The web producer copies
-`VERSION` next to the served page, and the frontend shows it under the wordmark.
-To release, bump all three in step (and the conda recipe in `ship-conda-recipes`
-when publishing).
+The version lives in `pixi.toml` (`[workspace] version`, per the ShipSoft pixi
+convention, readable with `pixi workspace version get`), in the CMake
+`project()` version, and in `CITATION.cff`. The web producer bakes the CMake
+version in at build time and writes it next to the served page
+(`web/VERSION`); the frontend shows it under the wordmark. To release, bump
+all three in step (and the conda recipe in `ship-conda-recipes` when
+publishing).
 
 ---
 
 ## 8. Troubleshooting
 
-- **Web page shows chrome but no 3D** — check the browser console (F12). A
-  blocked three.js CDN import (locked-down network) is the usual cause; vendor
-  three.js under `web/js/vendor/` and point the import map at it.
+- **Web page shows chrome but no 3D** — check the browser console (F12).
+  three.js is vendored under `web/vendor/three/` (no network needed), so the
+  usual cause is missing or stale `web/data/` files — re-run
+  `pixi run web-data …`.
 - **A region view is empty** — its window may not intersect this geometry;
   verify with `--inspect` and adjust `zmin/zmax`.
 - **Hits float away from the geometry** — the data and the loaded `.db`/`.gdml`
