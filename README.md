@@ -129,15 +129,14 @@ library). Dense replicated subsystems (straws, tiles) should be filtered via
 - [sea-cucumber page](https://shipsoft.github.io/Documentation/sea-cucumber/) of the SHiP software documentation —
   building and running the viewers.
 - [docs/manual.md](docs/manual.md) — full user and developer reference.
-- [docs/RELEASING.md](docs/RELEASING.md) — versioning and changelog workflow.
 
 ## Status
 
 Alpha. The web viewer is usable for day-to-day event inspection; interfaces may
 still change. Known limitations are listed in the release notes and the manual —
-notably that the web frontend loads three.js from a CDN (vendor it locally on
-air-gapped networks), and that the `SHiPGeometryService` binding is still stubbed
-behind `SHIP_USE_GEOMETRY_SERVICE`.
+notably that the `SHiPGeometryService` binding is still stubbed behind
+`SHIP_USE_GEOMETRY_SERVICE`. three.js is vendored (`web/vendor/three/`), so the
+web frontend works offline.
 
 ## Licence
 
