@@ -22,8 +22,8 @@ rev 0.1, 10.09.2026
 
 sea_cucumber follows the ALICE O2 event-display pattern (arXiv:2503.00088): the
 C++ side is the single source of truth — it loads the geometry, reads the data
-model, resolves colours, and tessellates geometry — and it *produces display
-files*; a separate viewer *renders* them. Nothing about the physics or geometry
+model, resolves colours, and tessellates geometry — and it _produces display
+files_; a separate viewer _renders_ them. Nothing about the physics or geometry
 is re-interpreted at view time.
 
 There are two ways to look at things:
@@ -54,15 +54,15 @@ independently testable:
 
 sea_cucumber is a pixi workspace. All workflows go through pixi tasks:
 
-| Task | What it does |
-|------|--------------|
-| `pixi run build` | Configure + compile (CMake + Ninja). |
-| `pixi run test` | Build, then run the CTest suite. |
-| `pixi run lint` | Run the pre-commit hooks (formatting, cpplint, REUSE…). |
-| `pixi run web-data …` | Produce the web display files into `web/data` (or `--inspect` a geometry). |
-| `pixi run web` | Serve `web/` at http://localhost:8080. |
-| `pixi run demo --geometry <file>` | Write a synthetic event and produce its web data. |
-| `pixi run clean` | Remove the build directory. |
+| Task                              | What it does                                                               |
+| --------------------------------- | -------------------------------------------------------------------------- |
+| `pixi run build`                  | Configure + compile (CMake + Ninja).                                       |
+| `pixi run test`                   | Build, then run the CTest suite.                                           |
+| `pixi run lint`                   | Run the pre-commit hooks (C++, CMake, web frontend, Python, REUSE…).       |
+| `pixi run web-data …`             | Produce the web display files into `web/data` (or `--inspect` a geometry). |
+| `pixi run web`                    | Serve `web/` at http://localhost:8080.                                     |
+| `pixi run demo --geometry <file>` | Write a synthetic event and produce its web data.                          |
+| `pixi run clean`                  | Remove the build directory.                                                |
 
 ### The web display
 
@@ -237,7 +237,7 @@ pixi run web-data --geometry files/ship_geometry.gdml --data files/llp_display.r
   Give lengths explicit `lunit`/`unit` attributes (Geant4 exports always do):
   ROOT warns about unitless lengths and may not read them as mm.
 - **Names and filters.** `include`/`exclude`/`[[style]]`/region patterns match
-  GDML *logical volume* names (the `<volume name>`; a Geant4 `0x…` pointer
+  GDML _logical volume_ names (the `<volume name>`; a Geant4 `0x…` pointer
   suffix is stripped by ROOT). Names generally differ from the GeoModel ones,
   so run `--inspect` and adapt the view config to the file you load.
 - **Assemblies.** An `<assembly>` has no solid of its own, so it is never drawn;
@@ -254,7 +254,7 @@ pixi run web-data --geometry files/ship_geometry.gdml --data files/llp_display.r
   boolean (operands and their placements scaled), so it meshes like any other.
   Two cases can't be folded and are skipped with a one-line warning: a negative
   (mirroring) scale, and a non-uniform scale on a boolean whose operand is
-  rotated off the axes. A mirrored *placement* (a `<physvol>` with a negative
+  rotated off the axes. A mirrored _placement_ (a `<physvol>` with a negative
   `<scale>`, which is how ROOT's GDML writer exports a reflection) is not
   affected: the reflection is part of the placement and the boolean is drawn.
 

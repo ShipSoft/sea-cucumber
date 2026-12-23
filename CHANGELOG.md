@@ -1,9 +1,12 @@
 <!-- SPDX-FileCopyrightText: CERN for the benefit of the SHiP Collaboration -->
 <!-- SPDX-License-Identifier: LGPL-3.0-or-later -->
+
 # Changelog
 
 ## [0.1.0] - unreleased
+
 ### Added
+
 - GDML geometry input. `--geometry` now accepts a `.gdml` file as well as a
   GeoModel `.db` in `make_web_data` and `make_demo_event`.
   `GdmlGeometrySource` parses with `TGDMLParse`, emits in mm under the same
@@ -29,6 +32,7 @@
   lists the geometry's volumes (name, count, z span) and exits.
 
 ### Fixed
+
 - Emitted boolean shapes no longer leak their operands and matrices: callers
   free emitted shape trees with `DeleteShapeTree` (`~TGeoBoolNode` frees
   neither), which leaves alone the shapes of the cached GDML world that a tree
