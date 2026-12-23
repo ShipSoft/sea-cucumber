@@ -34,8 +34,18 @@ class Panel {
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1e6);
     this.controls = new OrbitControls(this.camera, this.canvas);
     this.controls.enableDamping = true;
-    // Zoom towards the point under the mouse, not the orbit centre (#10).
+    // Zoom towards the point under the mouse, not the orbit centre (#10), with
+    // the wheel and with a pinch. Not for a middle-button drag: three r160
+    // aims that zoom with (clientX, clientX), the wrong ray (fixed upstream
+    // after r180), so a middle drag dollies towards the orbit centre as
+    // before. These capture listeners run before OrbitControls' own.
     this.controls.zoomToCursor = true;
+    this.canvas.addEventListener("pointerdown", (e) => {
+      this.controls.zoomToCursor = !(e.pointerType === "mouse" && e.button === 1);
+    }, { capture: true });
+    this.canvas.addEventListener("wheel", () => {
+      this.controls.zoomToCursor = true;
+    }, { capture: true, passive: true });
     // Double-click sets the orbit centre (#23).
     this.canvas.addEventListener("dblclick", (e) => {
       if (!pickMode) this.pivotAt(e.clientX, e.clientY);
@@ -174,6 +184,7 @@ class Panel {
   // The camera moves by the same shift, so the point comes to the middle of
   // the view without changing the viewing direction or distance.
   pivotAt(clientX, clientY) {
+    this.camera.updateMatrixWorld();
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(
       ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -187,8 +198,16 @@ class Panel {
     };
     // Look through mostly transparent volumes such as the cavern.
     const solid = (m) => !m.transparent || m.opacity >= 0.5;
+    // Skip surfaces the renderer clips: in front of the near plane (when
+    // zoomed into a volume) or beyond the far plane, by their depth along the
+    // view direction, not their distance along the ray.
+    const drawn = (pt) => {
+      const depth = -pt.clone().applyMatrix4(this.camera.matrixWorldInverse).z;
+      return depth >= this.camera.near && depth <= this.camera.far;
+    };
     const hit = ray.intersectObject(this.gGeo, true)
-      .find((h) => h.object.isMesh && shown(h.object) && solid(h.object.material));
+      .find((h) => h.object.isMesh && shown(h.object) && solid(h.object.material) &&
+        drawn(h.point));
     let p = hit ? hit.point : null;
     if (!p) {
       const fwd = this.camera.getWorldDirection(new THREE.Vector3());
@@ -196,6 +215,18 @@ class Panel {
       p = ray.ray.intersectPlane(plane, new THREE.Vector3());
     }
     if (!p) return;
+    // Stop what is left of an earlier drag's damped motion, so it does not
+    // move the camera or the new orbit centre afterwards. OrbitControls keeps
+    // the pending motion private; without damping, update() applies it at
+    // once and clears it, and the view is then put back as the user saw it.
+    const seenPos = this.camera.position.clone();
+    const seenTarget = this.controls.target.clone();
+    const damping = this.controls.enableDamping;
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = damping;
+    this.camera.position.copy(seenPos);
+    this.controls.target.copy(seenTarget);
     const shift = p.clone().sub(this.controls.target);
     this.camera.position.add(shift);
     this.controls.target.copy(p);
