@@ -49,15 +49,25 @@ ViewConfig DefaultViewConfig() {
     ViewConfig c;
     c.geometry.styles = {
         // Specific before broad; first match wins.
-        {"DecayVolume", kCream, 55}, {"Vessel", kCream, 55},
-        {"Decay", kCream, 60},       {"Straw", kBlue, 55},
-        {"Tracker", kBlue, 55},      {"Magnet", kBlue, 60},
-        {"Timing", kBlue, 50},       {"UpstreamTagger", kBlue, 60},
-        {"SBT", kBlue, 80},          {"ECAL", kNavy, 45},
-        {"HCAL", kNavy, 50},         {"Calorimeter", kNavy, 50},
-        {"MuonShield", kNavy, 60},   {"Muon", kNavy, 60},
-        {"Target", kPink, 40},       {"Neutrino", kNavy, 55},
-        {"SND", kNavy, 55},          {"Cavern", kNavy, 90},
+        {"DecayVolume", kCream, 55},
+        {"Vessel", kCream, 55},
+        {"Decay", kCream, 60},
+        {"Straw", kBlue, 55},
+        {"Tracker", kBlue, 55},
+        {"Magnet", kBlue, 60},
+        {"Timing", kBlue, 50},
+        {"UpstreamTagger", kBlue, 60},
+        {"SBT", kBlue, 80},
+        {"ECAL", kNavy, 45},
+        {"HCAL", kNavy, 50},
+        {"Calorimeter", kNavy, 50},
+        {"MuonShield", kNavy, 60},
+        {"Muon", kNavy, 60},
+        {"Target", kPink, 40},
+        {"Neutrino", kNavy, 55},
+        {"SND", kNavy, 55},
+        // The cavern dwarfs the detector: draw it faintly, frame without it.
+        {"/SHiP/cavern", kNavy, 90, false},
     };
     c.geometry.default_color = kBlue;
     c.geometry.default_transparency = 45;
@@ -103,6 +113,13 @@ int ViewConfig::transparencyForVolume(const std::string& name) const {
         if (name.find(s.match) != std::string::npos) return s.transparency;
     }
     return geometry.default_transparency;
+}
+
+bool ViewConfig::frameVolume(const std::string& name) const {
+    for (const auto& s : geometry.styles) {
+        if (name.find(s.match) != std::string::npos) return s.frame;
+    }
+    return true;
 }
 
 ViewConfig LoadViewConfig(const std::string& path) {
@@ -173,6 +190,7 @@ ViewConfig LoadViewConfig(const std::string& path) {
                     s.match = (*t)["match"].value_or(std::string{});
                     s.color = (*t)["color"].value_or(c.geometry.default_color);
                     s.transparency = (*t)["transparency"].value_or(55);
+                    s.frame = (*t)["frame"].value_or(true);
                     if (!s.match.empty()) c.geometry.styles.push_back(s);
                 }
             }

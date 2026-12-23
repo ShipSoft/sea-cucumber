@@ -24,11 +24,14 @@
 namespace SHiP::display {
 
 /// Any volume whose name contains `match` is drawn with `color` (hex) at
-/// `transparency` (0..100). First matching rule wins.
+/// `transparency` (0..100). With `frame` false it is drawn but left out of
+/// the bounds the views are framed on, for volumes much larger than the
+/// detector such as the cavern. First matching rule wins.
 struct SubsystemStyle {
     std::string match;
     std::string color = "#20428A";
     int transparency = 55;
+    bool frame = true;
 };
 
 struct GeometryConfig {
@@ -169,6 +172,8 @@ struct ViewConfig {
 
     const std::string& colorForVolume(const std::string& name) const;
     int transparencyForVolume(const std::string& name) const;
+    /// Whether the volume counts towards the bounds the views are framed on.
+    bool frameVolume(const std::string& name) const;
 };
 
 ViewConfig LoadViewConfig(const std::string& path);

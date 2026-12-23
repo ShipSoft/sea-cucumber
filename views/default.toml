@@ -189,6 +189,15 @@ match = "MuonShield"
 color = "#081B3C"
 transparency = 60
 [[geometry.style]]
+# The cavern walls and floor, faint enough to see the detector through them.
+# frame = false keeps them out of the bounds the views are framed on: the
+# cavern is almost three times as long as the detector.
+match = "/SHiP/cavern"
+color = "#081B3C"
+transparency = 92
+frame = false
+
+[[geometry.style]]
 match = "Target"
 color = "#C64284"
 transparency = 40

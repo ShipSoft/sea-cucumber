@@ -109,7 +109,7 @@ std::string jsonEscape(const std::string& s) {
 // Tessellate one shape and append its world-frame mesh to `out` as a JSON
 // object. Returns false if the shape yielded no triangles.
 bool writeMesh(std::ofstream& out, const std::string& name, TGeoShape* shape, const TGeoHMatrix& g,
-               const std::string& colorHex, int transparency, bool first) {
+               const std::string& colorHex, int transparency, bool frame, bool first) {
     if (!shape) return false;
 
     // Local-frame triangles (booleans go through CSG; see ShapeMesh.h).
@@ -129,7 +129,10 @@ bool writeMesh(std::ofstream& out, const std::string& name, TGeoShape* shape, co
 
     if (!first) out << ",\n";
     out << "  {\"name\":\"" << jsonEscape(name) << "\",\"color\":\"" << colorHex
-        << "\",\"transparency\":" << transparency << ",\"vertices\":[";
+        << "\",\"transparency\":" << transparency;
+    // Only written when false, so that existing files need no change.
+    if (!frame) out << ",\"frame\":false";
+    out << ",\"vertices\":[";
     for (std::size_t i = 0; i < vx.size(); ++i) {
         if (i) out << ',';
         out << vx[i];
@@ -288,7 +291,7 @@ int main(int argc, char* argv[]) {
                 color = kPalette[h % (sizeof(kPalette) / sizeof(kPalette[0]))];
             }
             const int transp = view.transparencyForVolume(name);
-            if (writeMesh(gj, name, shape, g, color, transp, firstMesh)) {
+            if (writeMesh(gj, name, shape, g, color, transp, view.frameVolume(name), firstMesh)) {
                 firstMesh = false;
                 ++nMesh;
             } else {

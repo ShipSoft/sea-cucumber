@@ -117,7 +117,10 @@ The view config drives the web producer. Globals:
 
 `include`, `exclude` (regex or glob), `default_color` (hex),
 `default_transparency`. Volumes matching a `[[style]]` get that colour;
-unmatched volumes get `default_color`. The walk depth comes from
+unmatched volumes get `default_color`. A `[[style]]` takes `match`, `color`,
+`transparency` and `frame`: with `frame = false`, matching volumes are drawn
+but left out of the bounds the views are framed on. The default view uses it
+for the cavern, which is almost three times as long as the detector. The walk depth comes from
 `make_web_data --depth`, not from the view config.
 
 ### `[hits]` and `[decay]`

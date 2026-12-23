@@ -308,11 +308,15 @@ function computeGeometry(meshes, scale, win) {
     let bk = buckets.get(key);
     if (!bk) { bk = { color, transparency: t, pos: [], idx: [] }; buckets.set(key, bk); }
     const base = bk.pos.length / 3;
+    // A volume styled with `frame = false` (the cavern) is drawn but does not
+    // stretch the framing box, which would shrink the detector in the view.
+    const frames = m.frame !== false;
     for (let i = 0; i < m.vertices.length; i += 3) {
       const x = m.vertices[i] * scale - offset[0];
       const y = m.vertices[i + 1] * scale - offset[1];
       const z = m.vertices[i + 2] * scale - offset[2];
       bk.pos.push(x, y, z);
+      if (!frames) continue;
       if (x < box.min.x) box.min.x = x; if (x > box.max.x) box.max.x = x;
       if (y < box.min.y) box.min.y = y; if (y > box.max.y) box.max.y = y;
       if (z < box.min.z) box.min.z = z; if (z > box.max.z) box.max.z = z;

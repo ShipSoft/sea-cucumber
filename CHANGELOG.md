@@ -28,6 +28,10 @@
 - `make_web_data --inspect [depth]` (with `--inspect-match`, `--inspect-all`):
   lists the geometry's volumes (name, count, z span) and exits.
 
+- A `[[geometry.style]]` can set `frame = false` to draw volumes without
+  framing the views on them. The default view draws the cavern walls and
+  floor at 92% transparency and frames on the detector (#46).
+
 ### Fixed
 - Emitted boolean shapes no longer leak their operands and matrices: callers
   free emitted shape trees with `DeleteShapeTree` (`~TGeoBoolNode` frees
