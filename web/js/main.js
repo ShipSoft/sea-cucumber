@@ -290,6 +290,9 @@ function computeGeometry(meshes, scale, win) {
 
   const buckets = new Map();
   const box = new THREE.Box3();
+  // Bounds of the `frame = false` volumes, used only if no other volume is
+  // drawn: then they are all that is drawn.
+  const drawn = new THREE.Box3();
   for (const m of meshes) {
     if (!m.vertices || !m.indices) continue;
     if (win && !meshInWindow(m, win)) continue;
@@ -308,11 +311,20 @@ function computeGeometry(meshes, scale, win) {
     let bk = buckets.get(key);
     if (!bk) { bk = { color, transparency: t, pos: [], idx: [] }; buckets.set(key, bk); }
     const base = bk.pos.length / 3;
+    // A volume styled with `frame = false` (the cavern) is drawn but does not
+    // stretch the framing box, which would shrink the detector in the view.
+    const frames = m.frame !== false;
     for (let i = 0; i < m.vertices.length; i += 3) {
       const x = m.vertices[i] * scale - offset[0];
       const y = m.vertices[i + 1] * scale - offset[1];
       const z = m.vertices[i + 2] * scale - offset[2];
       bk.pos.push(x, y, z);
+      if (!frames) {
+        if (x < drawn.min.x) drawn.min.x = x; if (x > drawn.max.x) drawn.max.x = x;
+        if (y < drawn.min.y) drawn.min.y = y; if (y > drawn.max.y) drawn.max.y = y;
+        if (z < drawn.min.z) drawn.min.z = z; if (z > drawn.max.z) drawn.max.z = z;
+        continue;
+      }
       if (x < box.min.x) box.min.x = x; if (x > box.max.x) box.max.x = x;
       if (y < box.min.y) box.min.y = y; if (y > box.max.y) box.max.y = y;
       if (z < box.min.z) box.min.z = z; if (z > box.max.z) box.max.z = z;
@@ -338,9 +350,11 @@ function computeGeometry(meshes, scale, win) {
   const result = {
     buckets: out,
     offset,
-    box: box.isEmpty()
-      ? new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1))
-      : box,
+    // Frame the volumes that may stretch the view; if a window holds none,
+    // frame what it draws rather than the origin.
+    box: !box.isEmpty() ? box
+      : !drawn.isEmpty() ? drawn
+      : new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)),
   };
   if (!win) _fullGeomCache.value = result;
   return result;
