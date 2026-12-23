@@ -68,6 +68,7 @@
 #include <map>
 #include <memory>
 #include <regex>
+#include <set>
 #include <stdexcept>
 
 namespace SHiP::display {
@@ -113,10 +114,10 @@ TGeoHMatrix toTGeo(const GeoTrf::Transform3D& g) {
 //  the extra matrix up to the emit site.
 // -----------------------------------------------------------------------------
 void warnUnsupported(const GeoShape* s) {
-    static std::regex dummy;  // silence -Wunused in case of macro builds
-    (void)dummy;
-    std::cerr << "[GeoModelLoader] unsupported GeoModel shape '"
-              << (s ? s->type() : std::string("<null>"))
+    static std::set<std::string> warned;
+    const std::string type = s ? s->type() : std::string("<null>");
+    if (!warned.insert(type).second) return;
+    std::cerr << "[GeoModelLoader] unsupported GeoModel shape '" << type
               << "' -- skipped (add a case in convertShape())\n";
 }
 
@@ -472,10 +473,8 @@ std::size_t WalkGeoModelWorld(const GeoVPhysVol* world, const GeoLoadOptions& op
 
     gLenScale = opt.length_scale;  // mm -> scene for this walk
 
-    // Case-sensitive on purpose: this walk has always ignored opt.icase (only
-    // the scan below honours it). The GDML walk does honour it.
-    const auto incl = CompileNamePatterns(opt.include, false);
-    const auto excl = CompileNamePatterns(opt.exclude, false);
+    const auto incl = CompileNamePatterns(opt.include, opt.icase);
+    const auto excl = CompileNamePatterns(opt.exclude, opt.icase);
     WalkState st{incl, excl, opt, emit};
 
     walk(world, GeoTrf::Transform3D::Identity(), 0, st);

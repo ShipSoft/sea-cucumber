@@ -36,6 +36,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -212,32 +213,57 @@ int main(int argc, char* argv[]) {
 
     const SHiP::display::ViewConfig view = SHiP::display::LoadViewConfig(viewFile);
 
-    // Make the output directory (portable: shell out to mkdir -p).
     // Best-effort: copy the square logo next to the served page so the sidebar
-    // and favicon find it at web/logo/sc.png. outDir is typically web/data, so
-    // the web root is its parent.
+    // and favicon find it at web/logo/sc.png, and mirror the repo's configs/
+    // under web/configs. The sources are relative to the CWD (the repo root in
+    // the pixi tasks); missing sources are silently skipped, like before.
+    namespace fs = std::filesystem;
     {
-        std::string webRoot = outDir;
-        const std::string tail = "/data";
-        if (webRoot.size() >= tail.size() &&
-            webRoot.compare(webRoot.size() - tail.size(), tail.size(), tail) == 0) {
-            webRoot = webRoot.substr(0, webRoot.size() - tail.size());
-        }
-        std::system(("mkdir -p '" + webRoot + "/logo' && cp -f logo/sc.png '" + webRoot +
-                     "/logo/sc.png' 2>/dev/null")
-                        .c_str());
+        // outDir is typically web/data, so the web root is its parent. Only
+        // trailing separators and the final "data" are stripped: collapsing
+        // ".." lexically would go wrong when a component is a symlink, so the
+        // rest is left for the OS to resolve.
+        std::string root = outDir;
+        while (root.size() > 1 && root.back() == '/') root.pop_back();
+        fs::path webRoot = root;
+        if (webRoot.filename() == "data") webRoot = webRoot.parent_path();
+        if (webRoot.empty()) webRoot = ".";
+        // Like `cp -f`: a destination that can't be overwritten (read-only,
+        // say) is replaced, unless it is the source. The copy goes to a
+        // temporary file first, so a source that can't be read leaves the
+        // destination as it was.
+        auto const copyForced = [](fs::path const& from, fs::path const& to) {
+            std::error_code ec;
+            if (fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec) || !ec) return;
+            if (!fs::exists(from, ec) || fs::equivalent(from, to, ec)) return;
+            fs::path tmp = to;
+            tmp += ".tmp";
+            if (fs::copy_file(from, tmp, fs::copy_options::overwrite_existing, ec)) {
+                fs::rename(tmp, to, ec);
+            }
+            if (ec) fs::remove(tmp, ec);
+        };
+        std::error_code ec;
+        fs::create_directories(webRoot / "logo", ec);
+        copyForced("logo/sc.png", webRoot / "logo" / "sc.png");
         // Copy view-setup configs (default_setup etc.) so the served copy under
         // web/configs stays in sync with the repo's configs/.
-        std::system(("mkdir -p '" + webRoot + "/configs' && cp -f configs/*.json '" + webRoot +
-                     "/configs/' 2>/dev/null")
-                        .c_str());
-        // Keep the served VERSION in sync with the repo's.
-        std::system(("cp -f VERSION '" + webRoot + "/VERSION' 2>/dev/null").c_str());
+        fs::create_directories(webRoot / "configs", ec);
+        for (fs::directory_iterator it("configs", ec), end; it != end; it.increment(ec)) {
+            if (it->path().extension() == ".json") {
+                copyForced(it->path(), webRoot / "configs" / it->path().filename());
+            }
+        }
     }
-    std::string mk = "mkdir -p '" + outDir + "'";
-    if (std::system(mk.c_str()) != 0) {
-        std::cerr << "error: cannot create output dir '" << outDir << "'\n";
-        return 1;
+    {
+        std::error_code ec;
+        fs::create_directories(outDir, ec);
+        // The throwing overload would take the tool down on an unreadable
+        // path; a failed status lookup is just as much a "cannot use it".
+        if (!fs::is_directory(outDir, ec) || ec) {
+            std::cerr << "error: cannot create output dir '" << outDir << "'\n";
+            return 1;
+        }
     }
 
     // --- geometry.json ------------------------------------------------------
@@ -354,6 +380,9 @@ int main(int argc, char* argv[]) {
     // need the geometry scan and are left for the client to ignore for now.
     const std::string mp = outDir + "/manifest.json";
     std::ofstream mj(mp);
+    // The browser's scene scale is its own, not the view config's hit_scale:
+    // saved setups store camera positions in scene units, so changing it would
+    // reframe every existing setup.
     mj << "{\"nEvents\":" << nEv << ",\"geometry\":\"geometry.json\","
        << "\"unit_mm_per_scene\":1000,\"ui\":{\"font_scale\":" << view.ui_font_scale;
     if (view.ui_sidebar_width > 0) mj << ",\"sidebar_width\":" << view.ui_sidebar_width;
