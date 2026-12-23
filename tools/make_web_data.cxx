@@ -219,23 +219,33 @@ int main(int argc, char* argv[]) {
     // the pixi tasks); missing sources are silently skipped, like before.
     namespace fs = std::filesystem;
     {
-        // outDir is typically web/data, so the web root is its parent.
-        fs::path webRoot = fs::path(outDir).lexically_normal();
-        // lexically_normal keeps a trailing separator ("web/data/"), which
-        // leaves filename() empty; drop it so the "data" check still matches.
-        if (webRoot.filename().empty()) webRoot = webRoot.parent_path();
+        // outDir is typically web/data, so the web root is its parent. Only
+        // trailing separators and the final "data" are stripped: collapsing
+        // ".." lexically would go wrong when a component is a symlink, so the
+        // rest is left for the OS to resolve.
+        std::string root = outDir;
+        while (root.size() > 1 && root.back() == '/') root.pop_back();
+        fs::path webRoot = root;
         if (webRoot.filename() == "data") webRoot = webRoot.parent_path();
+        if (webRoot.empty()) webRoot = ".";
+        // Like `cp -f`: a destination that can't be overwritten (read-only,
+        // say) is removed and the copy retried, unless it is the source.
+        auto const copyForced = [](fs::path const& from, fs::path const& to) {
+            std::error_code ec;
+            if (fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec) || !ec) return;
+            if (!fs::exists(from, ec) || fs::equivalent(from, to, ec)) return;
+            fs::remove(to, ec);
+            fs::copy_file(from, to, ec);
+        };
         std::error_code ec;
         fs::create_directories(webRoot / "logo", ec);
-        fs::copy_file("logo/sc.png", webRoot / "logo" / "sc.png",
-                      fs::copy_options::overwrite_existing, ec);
+        copyForced("logo/sc.png", webRoot / "logo" / "sc.png");
         // Copy view-setup configs (default_setup etc.) so the served copy under
         // web/configs stays in sync with the repo's configs/.
         fs::create_directories(webRoot / "configs", ec);
         for (fs::directory_iterator it("configs", ec), end; it != end; it.increment(ec)) {
             if (it->path().extension() == ".json") {
-                fs::copy_file(it->path(), webRoot / "configs" / it->path().filename(),
-                              fs::copy_options::overwrite_existing, ec);
+                copyForced(it->path(), webRoot / "configs" / it->path().filename());
             }
         }
     }
