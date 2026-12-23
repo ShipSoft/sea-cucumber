@@ -229,13 +229,19 @@ int main(int argc, char* argv[]) {
         if (webRoot.filename() == "data") webRoot = webRoot.parent_path();
         if (webRoot.empty()) webRoot = ".";
         // Like `cp -f`: a destination that can't be overwritten (read-only,
-        // say) is removed and the copy retried, unless it is the source.
+        // say) is replaced, unless it is the source. The copy goes to a
+        // temporary file first, so a source that can't be read leaves the
+        // destination as it was.
         auto const copyForced = [](fs::path const& from, fs::path const& to) {
             std::error_code ec;
             if (fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec) || !ec) return;
             if (!fs::exists(from, ec) || fs::equivalent(from, to, ec)) return;
-            fs::remove(to, ec);
-            fs::copy_file(from, to, ec);
+            fs::path tmp = to;
+            tmp += ".tmp";
+            if (fs::copy_file(from, tmp, fs::copy_options::overwrite_existing, ec)) {
+                fs::rename(tmp, to, ec);
+            }
+            if (ec) fs::remove(tmp, ec);
         };
         std::error_code ec;
         fs::create_directories(webRoot / "logo", ec);
