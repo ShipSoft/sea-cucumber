@@ -48,7 +48,11 @@ class Panel {
     }, { capture: true, passive: true });
     // Double-click sets the orbit centre (#23).
     this.canvas.addEventListener("dblclick", (e) => {
-      if (!pickMode) this.pivotAt(e.clientX, e.clientY);
+      // The first press of this double-click may have ended a region pick
+      // (attachPick), which turns pick mode off before this event arrives.
+      const afterPick = this._pickEndedAt !== undefined && e.timeStamp - this._pickEndedAt < 500;
+      this._pickEndedAt = undefined;
+      if (!pickMode && !afterPick) this.pivotAt(e.clientX, e.clientY);
     });
     // Render on demand, not every frame. A flat-out requestAnimationFrame loop
     // over four WebGL contexts pegs the CPU/GPU even when nothing moves (which
@@ -1244,6 +1248,7 @@ function attachPick(panel) {
       window.removeEventListener("pointerup", up);
       rubber.hidden = true;
       setPickMode(false);
+      panel._pickEndedAt = ev.timeStamp;
       if (Math.abs(ev.clientX - x0) < 6 || Math.abs(ev.clientY - y0) < 6) return; // ignore clicks
       const win = rectToWindow(panel, x0, y0, ev.clientX, ev.clientY);
       if (!win) return;
