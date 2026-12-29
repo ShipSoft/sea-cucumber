@@ -27,6 +27,8 @@
 - TOML view config; pixi build/test/lint tasks.
 - `make_web_data --inspect [depth]` (with `--inspect-match`, `--inspect-all`):
   lists the geometry's volumes (name, count, z span) and exits.
+- Web views zoom towards the mouse, and a double-click sets the point they
+  rotate around (#10, #23).
 
 ### Fixed
 - Emitted boolean shapes no longer leak their operands and matrices: callers

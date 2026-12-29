@@ -166,6 +166,11 @@ own settings, and a new view inherits them from the view it was created from.
 Camera buttons (3D / Side / Front / Top) reorient the selected view (else main).
 Clicking the main view deselects.
 
+In any view, drag with the left button to rotate, with the right button to pan,
+and scroll to zoom towards the mouse. Double-click a volume to rotate around
+that point instead; double-clicking empty space picks the point at the current
+centre's depth.
+
 ### Creating views
 
 - **+ New view** — a floating panel showing the full detector, inheriting the
