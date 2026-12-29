@@ -1255,7 +1255,9 @@ function attachPick(panel) {
       rubber.hidden = true;
       setPickMode(false);
       if (Math.abs(ev.clientX - x0) < 6 || Math.abs(ev.clientY - y0) < 6) {
-        panel._pickCancelled = true;  // a click, not a region; see Panel's dblclick
+        // A click, not a region; see Panel's dblclick. Only the primary button
+        // also clicks, so only it may mark the double-click to skip.
+        panel._pickCancelled = ev.button === 0;
         return;
       }
       const win = rectToWindow(panel, x0, y0, ev.clientX, ev.clientY);
